@@ -147,6 +147,12 @@ class TestDownloadVideo:
         assert instances[0].opts["noplaylist"] is True
         assert instances[0].opts["js_runtimes"] == ytmod.get_js_runtimes()
 
+    def test_progress_hooks_are_installed(self, tmp_path, ydl_factory, classic):
+        instances = ydl_factory({"id": "v"}, {"v": str(tmp_path / "t.mp4")})
+        YoutubeDownloader("https://youtu.be/v", str(tmp_path)).download_video()
+        assert instances[0].opts["progress_hooks"] == [ytmod.yt_dlp_progress_hook]
+        assert instances[0].opts["postprocessor_hooks"] == [ytmod.yt_dlp_postprocessor_hook]
+
     def test_same_format_no_conversion(self, tmp_path, ydl_factory, classic, logs):
         target = str(tmp_path / "Title_20260101-000000.mp4")
         instances = ydl_factory({"id": "v"}, {"v": target})

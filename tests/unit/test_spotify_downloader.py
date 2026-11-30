@@ -304,3 +304,57 @@ def test_create_zip_retry_renames_unencodable_paths(out, mocker, tmp_path, logs)
     assert fm.call_args_list[1].args[0] == [renamed]
     assert os.path.exists(renamed)
     assert has_log(logs(), "WARNING", "Renamed file for zip")
+
+
+class TestProgress:
+    def test_watcher_counts_downloaded_songs(self, out, job):
+        s = SpotifyDownloader("https://open.spotify.com/album/1", str(out), "mp3")
+        s.check_spotify_type()
+        s.create_unique_directory()
+        for name in ("a.mp3", "b.mp3", "cover.jpg"):
+            open(os.path.join(s.unique_dir, name), "wb").close()
+        assert s.count_downloaded_songs() == 2
+        stop = s.watch_downloaded_songs(interval=0.01)
+        try:
+            for _ in range(500):
+                if job.detail:
+                    break
+                stop.wait(0.01)
+        finally:
+            stop.set()
+        assert job.detail == "2 songs downloaded"
+
+    def test_watcher_singular(self, out, job):
+        s = SpotifyDownloader("https://open.spotify.com/album/1", str(out), "mp3")
+        s.check_spotify_type()
+        s.create_unique_directory()
+        open(os.path.join(s.unique_dir, "a.mp3"), "wb").close()
+        stop = s.watch_downloaded_songs(interval=0.01)
+        try:
+            for _ in range(500):
+                if job.detail:
+                    break
+                stop.wait(0.01)
+        finally:
+            stop.set()
+        assert job.detail == "1 song downloaded"
+
+    def test_count_without_directory(self, out):
+        s = SpotifyDownloader("https://open.spotify.com/album/1", str(out), "mp3")
+        s.unique_dir = str(out / "missing")
+        assert s.count_downloaded_songs() == 0
+
+    @pytest.mark.parametrize("url", ["https://open.spotify.com/track/1", "https://open.spotify.com/album/1"])
+    def test_no_watcher_for_tracks_or_outside_of_a_job(self, out, mocker, url, request):
+        if "album" not in url:
+            request.getfixturevalue("job")
+        thread = mocker.patch.object(smod.threading, "Thread")
+        s = SpotifyDownloader(url, str(out), "mp3")
+        s.check_spotify_type()
+        assert not s.watch_downloaded_songs().is_set()
+        thread.assert_not_called()
+
+    def test_download_reports_stage_and_stops_watcher(self, out, mocker, job):
+        mocker.patch.object(smod.subprocess, "run", side_effect=_fake_run({"Song.mp3": b"x"}))
+        SpotifyDownloader("https://open.spotify.com/track/1", str(out), "mp3").download()
+        assert job.stage == "Downloading"

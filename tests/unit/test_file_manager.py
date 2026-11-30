@@ -115,3 +115,11 @@ def test_remove_uploaded_file_removes(out):
     f = _touch(out, "x")
     FileManager([], str(out), "t").remove_uploaded_file(str(f))
     assert not f.exists()
+
+
+def test_make_archive_reports_progress(out, job, mocker):
+    files = [str(_touch(out, n)) for n in ("a.mp3", "b.mp3")]
+    spy = mocker.spy(job, "update")
+    FileManager(files, str(out), "album").make_archive()
+    assert job.stage == "Creating archive"
+    assert [c.args[1] for c in spy.call_args_list] == [0, 0, 0.5]

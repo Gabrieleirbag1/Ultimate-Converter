@@ -111,3 +111,21 @@ def test_vector_convert_to_png_real(upload):
 def test_manage_conversion_real_classic(upload):
     mc = ManageConversion(upload("wav"), "mp3", "wav")
     assert mc.converter.convert() is True
+
+
+def test_conversion_in_a_job_reports_real_progress(upload, job, mocker):
+    """Inside a background job, ffmpeg's -progress output drives the progress bar."""
+    spy = mocker.spy(job, "update")
+    name = upload("mp4")
+    c = ClassicConverter(name, "webm")
+    assert c.convert() is True
+    assert "video" in _codecs(c.output_file)
+    percents = [c.args[1] for c in spy.call_args_list if len(c.args) > 1 and c.args[1] is not None]
+    assert percents[0] == 0 and percents[-1] == 1.0
+    assert percents == sorted(percents)
+    assert job.stage == "Converting"
+
+
+def test_failed_conversion_in_a_job_returns_false(isolated_fs, job, logs):
+    (isolated_fs.uploads / "broken.mp4").write_bytes(b"not a video")
+    assert ClassicConverter("broken.mp4", "webm").convert() is False

@@ -86,3 +86,19 @@ def test_check_url_website_with_url(td, monkeypatch, mocker):
     dl = mocker.patch.object(td, "download")
     td.check_url_website()
     dl.assert_called_once_with()
+
+
+def test_download_video_reports_progress(td, requests_mock, mocker, tmp_path, job):
+    requests_mock.get("https://cdn.example/v.mp4", content=b"V" * 3000, headers={"content-length": "3000"})
+    mocker.patch.object(td, "convert_file")
+    spy = mocker.spy(job, "update")
+    td.download_video("https://cdn.example/v.mp4", str(tmp_path / "clip.mp4"))
+    assert (job.stage, job.percent) == ("Downloading", 100.0)
+    assert len(spy.call_args_list) >= 3
+
+
+def test_download_video_without_size_is_indeterminate(td, requests_mock, mocker, tmp_path, job):
+    requests_mock.get("https://cdn.example/v.mp4", content=b"V" * 10, headers={"content-length": "0"})
+    mocker.patch.object(td, "convert_file")
+    td.download_video("https://cdn.example/v.mp4", str(tmp_path / "clip.mp4"))
+    assert (job.stage, job.percent) == ("Downloading", None)

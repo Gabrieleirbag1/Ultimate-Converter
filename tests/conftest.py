@@ -282,3 +282,17 @@ def upload(isolated_fs, samples):
         return dest_name
 
     return _upload
+
+
+# --------------------------------------------------------------------------- #
+# Progress tracking
+# --------------------------------------------------------------------------- #
+@pytest.fixture
+def job():
+    """Run the test body as if it was a background job: ``progress.report`` updates it."""
+    import progress
+
+    current = progress.Job()
+    progress._local.job = current
+    yield current
+    progress._local.job = None
