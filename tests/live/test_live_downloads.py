@@ -27,6 +27,7 @@ TWEET_SINGLE = "https://x.com/captainamerica/status/719944021058060289"         
 TWEET_MULTI = "https://twitter.com/primevideouk/status/1578401165338976258"     # 2 videos
 INSTA_REEL_AUDIO = "https://www.instagram.com/reel/CDUMkliABpa/"
 INSTA_REEL_SILENT = "https://www.instagram.com/reel/Chunk8-jurw/"
+INSTA_PHOTO = "https://www.instagram.com/p/BsOGulcndj-/"                    # world record egg
 SPOTIFY_TRACK = "https://open.spotify.com/track/22ea9e9wspXjaR7qfqfsdS"      # Blitzkrieg Bop, 2:13
 SPOTIFY_ALBUM = "https://open.spotify.com/album/6Fqbn50OIzVdlKYqWjyHdD"      # 2 tracks
 SPOTIFY_PLAYLIST = "https://open.spotify.com/playlist/0xNBp8mYSuS7BAHNM3PK8L"
@@ -128,6 +129,10 @@ class TestInstagram:
 
     def test_reel_image(self, fetch):
         assert_image(fetch(INSTA_REEL_AUDIO, "jpg"), "JPEG")
+
+    @pytest.mark.parametrize("fmt,pil_format", [("jpg", "JPEG"), ("png", "PNG")])
+    def test_photo_post(self, fetch, fmt, pil_format):
+        assert_image(fetch(INSTA_PHOTO, fmt), pil_format)
 
     def test_reel_without_audio_to_mp3_fails_cleanly(self, isolated_fs):
         import web

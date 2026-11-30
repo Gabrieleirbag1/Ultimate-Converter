@@ -145,6 +145,7 @@ class TestDownloadVideo:
         instances = ydl_factory({"id": "v"}, {"v": str(tmp_path / "t.mp4")})
         YoutubeDownloader("https://www.youtube.com/watch?v=v&list=PL1", str(tmp_path)).download_video()
         assert instances[0].opts["noplaylist"] is True
+        assert instances[0].opts["js_runtimes"] == ytmod.get_js_runtimes()
 
     def test_same_format_no_conversion(self, tmp_path, ydl_factory, classic, logs):
         target = str(tmp_path / "Title_20260101-000000.mp4")
@@ -202,6 +203,7 @@ class TestDownloadPlaylist:
         y = YoutubeDownloader("https://youtube.com/playlist?list=1", str(tmp_path), format="mp4")
         y.download_playlist()
         assert "%(playlist).80s_" in instances[0].opts["outtmpl"]
+        assert instances[0].opts["js_runtimes"] == ytmod.get_js_runtimes()
         assert y.medias_list == [files["1"], files["2"]]
         fm.assert_called_once_with(y.medias_list, str(tmp_path), "My_List")
         fm.return_value.make_archive.assert_called_once_with()
@@ -250,3 +252,21 @@ class TestDownloadPlaylist:
         instances = ydl_factory({"title": "L", "entries": [{"id": "1", "title": "one"}]}, {"1": str(tmp_path / "one.mp4")})
         YoutubeDownloader("https://youtube.com/playlist?list=1", str(tmp_path)).download_playlist()
         assert instances[0].opts["ignoreerrors"] is True
+
+
+# --------------------------------------------------------------------------- #
+# JavaScript runtime (deno) for YouTube challenges
+# --------------------------------------------------------------------------- #
+def test_js_runtimes_uses_bundled_deno(monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.setitem(sys.modules, "deno", types.SimpleNamespace(find_deno_bin=lambda: "/venv/bin/deno"))
+    assert ytmod.get_js_runtimes() == {"deno": {"path": "/venv/bin/deno"}}
+
+
+def test_js_runtimes_falls_back_to_path(monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "deno", None)  # makes ``import deno`` fail
+    assert ytmod.get_js_runtimes() == {"deno": {}}
