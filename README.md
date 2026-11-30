@@ -31,6 +31,7 @@ pytest -m "not network and not docker"   # offline suite, run by the CI on every
 pytest tests/live -m network             # real downloads (YouTube, TikTok, Twitter/X, Instagram)
 pytest tests/live -m "network or docker" # + Spotify / autotrace (needs ./install.sh images and src/secrets)
 ```
+YouTube needs a JavaScript runtime: the `deno` package from `requirements.txt` provides it, no system install needed.
 The offline suite needs `ffmpeg` and `7z` installed. The live tests use tiny public examples, which can disappear over time.
 
 ## Debug helper for spotdl container
@@ -40,9 +41,13 @@ bash `cat $(ls -t spotdl-errors/ffmpeg_error_*.txt | head -1)`
 ## Secrets
 
 ### Instagram
-Get the instagram session file by logging in with your Instagram account using Instaloader. You can do this by running the following commands:
+The session is optional: without a valid one, public reels, photos and carousels are downloaded anonymously with yt-dlp.
+Instagram often invalidates sessions created from a server IP; when it does, the app falls back to yt-dlp automatically.
+
+To use an account (needed for private posts), save its session directly where the app reads it:
 ```bash
-instaloader --login <instagram_username>
+instaloader --login <instagram_username> --sessionfile=<path/to/this/repo>/src/secrets/instaloader-session
+# or reuse a browser where you are logged in to Instagram
 instaloader --load-cookies <browser> --sessionfile=<path/to/this/repo>/src/secrets/instaloader-session
 
 sudo chown <user>:<group> src/secrets/instaloader-session # for apache deployment with mod_wsgi
