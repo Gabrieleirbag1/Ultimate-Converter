@@ -24,6 +24,15 @@ python3 src/app.py
 ```
 Access the web interface at `http://localhost:8084` and follow the instructions to convert your media files or download from supported websites.
 
+## Tests
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+pytest -m "not network and not docker"   # offline suite, run by the CI on every pull request
+pytest tests/live -m network             # real downloads (YouTube, TikTok, Twitter/X, Instagram)
+pytest tests/live -m "network or docker" # + Spotify / autotrace (needs ./install.sh images and src/secrets)
+```
+The offline suite needs `ffmpeg` and `7z` installed. The live tests use tiny public examples, which can disappear over time.
+
 ## Debug helper for spotdl container
 bash `docker run --rm -v "$(pwd)/spotdl-errors:/root/.spotdl/errors" spotdl https://open.spotify.com/intl-fr/track/4aKkhZmKHRqW1mYKI0VTtC?si=6c64207e0ed14ba2`
 bash `cat $(ls -t spotdl-errors/ffmpeg_error_*.txt | head -1)`
