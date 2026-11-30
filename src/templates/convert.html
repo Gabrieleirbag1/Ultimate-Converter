@@ -6,7 +6,7 @@
 {% block scripts %} 
     <script src="/static/scripts/utils.js"></script>
     <script src="/static/scripts/convert.js"></script>
-    <script src="/static/scripts/loading.js"></script>
+    <script src="/static/scripts/progress.js"></script>
     <script src="/static/scripts/fixing-size.js"></script>
 {% endblock %}
 
@@ -17,7 +17,7 @@
                 <div id="fixed-card" class="card">
                     <h3>Convert files from your device</h3>
                     <div id="drop-box" class="drop_box">
-                        <form class="upload-form" action="{{ url_for('convert') }}" method="post" enctype="multipart/form-data">
+                        <form class="upload-form" data-progress action="{{ url_for('convert') }}" method="post" enctype="multipart/form-data">
 
                             <div id="drop-area" class="drop-file-div fixed-sub-div">
                                 <div class="file-preview-header">
@@ -51,9 +51,18 @@
                                         </select>
                                     </div>
                                 </div>
-                                <div>
-                                    <button id="submit-button" class="btn" type="submit" onclick="setLoadingImage();">Convert</button>
-                                    <img id="loading-img" src="/static/images/loading.png" alt="loading" style="display: none;">
+                                <div class="submit-div">
+                                    <button id="submit-button" class="btn" type="submit">Convert</button>
+                                    <div id="progress" class="progress" hidden>
+                                        <div class="progress-label">
+                                            <span id="progress-stage"></span>
+                                            <span id="progress-percent"></span>
+                                        </div>
+                                        <div id="progress-track" class="progress-track" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100">
+                                            <div id="progress-fill" class="progress-fill"></div>
+                                        </div>
+                                        <p id="progress-detail" class="progress-detail" aria-live="polite"></p>
+                                    </div>
                                 </div>
                             </div>
                             

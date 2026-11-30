@@ -343,9 +343,84 @@ select {
   cursor: pointer;
 }
 
-#loading-img {
-  width: 60px;
-  height: 60px;
+/* ############################# PROGRESS BAR ############################# */
+
+.submit-div {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 80%;
+  max-width: 420px;
+}
+
+.progress[hidden] {
+  display: none;
+}
+
+.progress-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.95em;
+  color: #333;
+}
+
+#progress-percent {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: #005af0;
+}
+
+.progress-track {
+  position: relative;
+  height: 12px;
+  overflow: hidden;
+  border-radius: 6px;
+  background-color: #e2e2e2;
+}
+
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 6px;
+  background-color: #005af0;
+  transition: width 0.4s ease;
+}
+
+/* Unknown progress: a segment sliding from left to right */
+.progress-track.indeterminate .progress-fill {
+  position: absolute;
+  width: 35%;
+  transition: none;
+  animation: progress-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes progress-slide {
+  from { left: -35%; }
+  to { left: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-track.indeterminate .progress-fill {
+    animation: none;
+    left: 0;
+    width: 100%;
+    opacity: 0.5;
+  }
+}
+
+.progress-detail {
+  margin: 0;
+  min-height: 1.2em;
+  font-size: 0.85em;
+  color: #777;
+  text-align: center;
 }
 
 /* ############################# STYLES FOR WEB ############################# */
