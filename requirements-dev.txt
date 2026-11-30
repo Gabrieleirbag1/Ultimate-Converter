@@ -1,0 +1,8 @@
+# Test & CI tooling (application dependencies live in requirements.txt)
+pytest==9.2.0
+pytest-cov==7.1.0
+pytest-mock==3.17.0
+pytest-timeout==2.4.0
+pytest-socket==0.8.1
+requests-mock==1.12.1
+ruff==0.17.6
