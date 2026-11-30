@@ -6,7 +6,7 @@ import pytest
 
 import converter
 from converter import ImageToVectorConverter
-from tests.helpers import has_log, known_bug
+from tests.helpers import has_log
 from utils import AUTOTRACE_VECTOR
 
 
@@ -77,7 +77,15 @@ def test_unknown_autotrace_format_returns_false(isolated_fs, bmp_ok, run):
     run.assert_not_called()
 
 
-@known_bug("subprocess.run is called without check=True: a failing autotrace still returns True (converter.py:132)")
-def test_autotrace_non_zero_exit_returns_false(isolated_fs, bmp_ok, run):
-    run.return_value = MagicMock(returncode=1)
+def test_autotrace_failure_returns_false_and_cleans_bmp(isolated_fs, bmp_ok, run):
+    import subprocess
+
+    _, bmp = bmp_ok
+    run.side_effect = subprocess.CalledProcessError(1, "docker")
     assert ImageToVectorConverter("img.png", "svg").convert() is False
+    assert not bmp.exists()
+
+
+def test_autotrace_is_checked(isolated_fs, bmp_ok, run):
+    ImageToVectorConverter("img.png", "svg").convert()
+    assert run.call_args.kwargs == {"check": True}

@@ -40,10 +40,20 @@ def test_mp4_to_video(upload, target):
     assert "audio" in codecs
 
 
-def test_mp4_to_mp3_extracts_audio(upload):
-    c = ClassicConverter(upload("mp4"), "mp3")
+@pytest.mark.parametrize("target,codec", [("mp3", "mp3"), ("ogg", "vorbis"), ("flac", "flac"), ("wav", "pcm_s16le")])
+def test_mp4_to_audio_extracts_audio_only(upload, target, codec):
+    c = ClassicConverter(upload("mp4"), target)
     assert c.convert() is True
-    assert _codecs(c.output_file) == {"audio": "mp3"}
+    assert _codecs(c.output_file) == {"audio": codec}
+
+
+@pytest.mark.parametrize("target,pil_format", [("png", "PNG"), ("jpg", "JPEG"), ("webp", "WEBP")])
+def test_video_to_still_image(upload, target, pil_format):
+    c = ClassicConverter(upload("mp4"), target)
+    assert c.convert() is True
+    with Image.open(c.output_file) as im:
+        assert im.format == pil_format
+        assert im.size == (64, 48)
 
 
 def test_mp4_to_gif(upload):

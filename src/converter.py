@@ -1,7 +1,7 @@
 from shutil import rmtree
 import subprocess, os, random, ffmpeg, patoolib
 
-from utils import IMAGE, VIDEO, VECTOR, ARCHIVE, AUTOTRACE_VECTOR
+from utils import AUDIO, IMAGE, VIDEO, VECTOR, ARCHIVE, AUTOTRACE_VECTOR
 from logs import log
 
 class BaseConverter:
@@ -65,19 +65,24 @@ class ArchiveConverter(BaseConverter):
         :return: None"""
         super().__init__(input_file_name, type_output_file)
 
-    def convert(self):
+    def convert(self) -> bool:
+        """Extract the input archive and repack it in the requested format
+
+        :return: True if the conversion was successful, False otherwise
+        :rtype: bool"""
+        unique_dir = os.path.join(self.output_dir, self.get_unique_output_file(self.input_file_name, 'dir'))
         try:
-            unique_dir = os.path.join(self.output_dir, self.get_unique_output_file(self.input_file_name, 'dir'))
             os.makedirs(unique_dir, exist_ok=True)
             patoolib.extract_archive(self.input_file, outdir=unique_dir)
             # Change the working directory to the unique directory
             cwd = os.getcwd()
             os.chdir(unique_dir)
-            # Create the output archive without including the full path
-            patoolib.create_archive(self.output_file, ('.',))
-            # Change back to the original working directory
-            os.chdir(cwd)
-            rmtree(unique_dir)
+            try:
+                # Create the output archive without including the full path
+                patoolib.create_archive(self.output_file, ('.',))
+            finally:
+                # Always change back to the original working directory
+                os.chdir(cwd)
             log(f"Converted {self.input_file_name} to {self.output_file_name}", "INFO")
             return True
         except patoolib.util.PatoolError as e:
@@ -87,6 +92,8 @@ class ArchiveConverter(BaseConverter):
             log(f"An error occurred: {str(e)}", "ERROR")
             log(f"Line: {e.__traceback__.tb_lineno}", "ERROR")
             return False
+        finally:
+            rmtree(unique_dir, ignore_errors=True)
 
 class ImageToVectorConverter(BaseConverter):
     """Class for converting images to vector files
@@ -129,8 +136,7 @@ class ImageToVectorConverter(BaseConverter):
             # args = self.format_options.get(self.type_output_file, [])
             # subprocess.run(['potrace', bmp_file] + args + ['-o', self.output_file])
             script_dir_name = os.path.dirname(os.path.realpath(__file__))
-            subprocess.run(['docker', 'run', '--rm', '-v', f"{script_dir_name}:{script_dir_name}", '-w', script_dir_name, 'autotrace', '-preserve-width', '-color-count', str(AUTOTRACE_VECTOR[self.type_output_file]), bmp_file, '-output-file', self.output_file, '-output-format', self.type_output_file])
-            os.remove(bmp_file)
+            subprocess.run(['docker', 'run', '--rm', '-v', f"{script_dir_name}:{script_dir_name}", '-w', script_dir_name, 'autotrace', '-preserve-width', '-color-count', str(AUTOTRACE_VECTOR[self.type_output_file]), bmp_file, '-output-file', self.output_file, '-output-format', self.type_output_file], check=True)
             log(f'Converted {self.input_file} to {self.output_file}', "DEBUG")
             return True
         except subprocess.CalledProcessError as e:
@@ -139,6 +145,9 @@ class ImageToVectorConverter(BaseConverter):
         except Exception as e:
             log(f'An unexpected error occurred during conversion: {str(e)}', "ERROR")
             return False
+        finally:
+            if os.path.exists(bmp_file):
+                os.remove(bmp_file)
     
 class VectorConverter(BaseConverter):
     """Class for converting vector files to another vector format
@@ -228,9 +237,13 @@ class ClassicConverter(BaseConverter):
         :rtype: bool"""
         try:
             if self.type_output_file == 'rm':
-                width, height = self.convert_16bit(16)
+                width, height = self.convert_xbit(16)
                 ffmpeg.input(self.input_file).output(self.output_file, vf=f'scale={width}:{height}', strict='-2').run(capture_stdout=True, capture_stderr=True)
-            elif self.type_output_file in IMAGE and self.input_file.endswith('.gif'):
+            elif self.type_output_file in AUDIO:
+                # Audio only: drop video streams (e.g. .ogg would otherwise get a theora track)
+                ffmpeg.input(self.input_file).output(self.output_file, vn=None, strict='-2').run(capture_stdout=True, capture_stderr=True)
+            elif self.type_output_file in IMAGE and self.type_output_file != 'gif':
+                # Still image from a video / animated gif: keep only the first frame
                 ffmpeg.input(self.input_file).output(self.output_file, vframes=1).run(capture_stdout=True, capture_stderr=True)
             else:
                 ffmpeg.input(self.input_file).output(self.output_file, strict='-2').run(capture_stdout=True, capture_stderr=True)

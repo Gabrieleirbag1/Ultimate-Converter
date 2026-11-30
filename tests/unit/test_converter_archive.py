@@ -6,7 +6,7 @@ import pytest
 
 import converter
 from converter import ArchiveConverter
-from tests.helpers import has_log, known_bug
+from tests.helpers import has_log
 
 
 @pytest.fixture
@@ -53,13 +53,21 @@ def test_unexpected_error_returns_false(isolated_fs, patool, logs):
     assert has_log(logs(), "ERROR", "weird")
 
 
-@known_bug("ArchiveConverter does not restore cwd when create_archive fails after os.chdir (converter.py:75-79)")
 def test_cwd_restored_when_repack_fails(isolated_fs, patool):
     _, create = patool
     create.side_effect = patoolib.util.PatoolError("cannot create")
     cwd_before = os.getcwd()
     try:
-        assert ArchiveConverter("pack.zip", "7z").convert() is False
+        c = ArchiveConverter("pack.zip", "7z")
+        assert c.convert() is False
         assert os.getcwd() == cwd_before
+        assert [p.name for p in isolated_fs.output.iterdir()] == []
     finally:
         os.chdir(cwd_before)
+
+
+def test_temp_dir_removed_when_extraction_fails(isolated_fs, patool):
+    extract, _ = patool
+    extract.side_effect = patoolib.util.PatoolError("corrupt")
+    ArchiveConverter("pack.zip", "7z").convert()
+    assert list(isolated_fs.output.iterdir()) == []

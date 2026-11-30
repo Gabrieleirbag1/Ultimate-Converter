@@ -6,7 +6,7 @@ import pytest
 
 import converter
 from converter import ClassicConverter
-from tests.helpers import has_log, known_bug
+from tests.helpers import has_log
 
 
 @pytest.fixture
@@ -19,9 +19,17 @@ def ff(mocker):
     return stream, out
 
 
+@pytest.mark.parametrize("target", ["mp3", "ogg", "flac", "wav", "m4a", "opus"])
+def test_audio_output_drops_video(isolated_fs, ff, target):
+    stream, _ = ff
+    c = ClassicConverter("clip.mp4", target)
+    assert c.convert() is True
+    stream.output.assert_called_once_with(c.output_file, vn=None, strict="-2")
+
+
 def test_generic_conversion_uses_strict_experimental(isolated_fs, ff):
     stream, out = ff
-    c = ClassicConverter("song.wav", "mp3")
+    c = ClassicConverter("song.wav", "avi")
     assert c.convert() is True
     converter.ffmpeg.input.assert_called_once_with(c.input_file)
     stream.output.assert_called_once_with(c.output_file, strict="-2")
@@ -34,6 +42,22 @@ def test_gif_to_image_keeps_only_first_frame(isolated_fs, ff, target):
     c = ClassicConverter("anim.gif", target)
     assert c.convert() is True
     stream.output.assert_called_once_with(c.output_file, vframes=1)
+
+
+@pytest.mark.parametrize("src", ["clip.mp4", "clip.webm", "photo.jpg"])
+def test_any_input_to_still_image_keeps_one_frame(isolated_fs, ff, src):
+    stream, _ = ff
+    c = ClassicConverter(src, "png")
+    assert c.convert() is True
+    stream.output.assert_called_once_with(c.output_file, vframes=1)
+
+
+@pytest.mark.parametrize("src", ["clip.mp4", "anim.gif"])
+def test_gif_output_stays_animated(isolated_fs, ff, src):
+    stream, _ = ff
+    c = ClassicConverter(src, "gif")
+    assert c.convert() is True
+    stream.output.assert_called_once_with(c.output_file, strict="-2")
 
 
 def test_gif_to_video_is_generic(isolated_fs, ff):
@@ -88,7 +112,6 @@ def test_convert_xbit_without_video_stream_raises(isolated_fs, mocker):
         ClassicConverter("a.mp3", "rm").convert_xbit(16)
 
 
-@known_bug("ClassicConverter.convert calls self.convert_16bit which does not exist (convert_xbit) -> .rm always fails (converter.py:231)")
 def test_rm_output_scales_to_multiple_of_16(isolated_fs, ff, mocker):
     stream, _ = ff
     mocker.patch.object(
