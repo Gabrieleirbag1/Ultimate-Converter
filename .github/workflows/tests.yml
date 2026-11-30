@@ -1,0 +1,118 @@
+name: Tests
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.12"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  FORCE_COLOR: "1"
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install ruff
+        run: pip install "$(grep -E '^ruff==' requirements-dev.txt)"
+
+      - name: Ruff (syntax errors & undefined names)
+        run: ruff check --output-format=github src tests
+
+      - name: Byte-compile sources
+        run: python -m compileall -q src tests
+
+  tests:
+    name: Tests (unit, functional, integration)
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install system tools (ffmpeg, 7z)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg p7zip-full
+          ffmpeg -version | head -n1
+          7z | head -n2
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Run test suite
+        run: >-
+          pytest
+          -m "not network and not docker"
+          --disable-socket --allow-unix-socket
+          --cov --cov-report=xml --cov-report=html --cov-report=term-missing
+          --junitxml=reports/junit.xml
+          -o junit_family=xunit2
+
+      - name: Job summary
+        if: always()
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import os
+          import xml.etree.ElementTree as ET
+
+          print("## Test results")
+          if os.path.exists("reports/junit.xml"):
+              root = ET.parse("reports/junit.xml").getroot()
+              suite = root if root.tag == "testsuite" else root.find("testsuite")
+              total = int(suite.get("tests", 0))
+              failures = int(suite.get("failures", 0)) + int(suite.get("errors", 0))
+              skipped = int(suite.get("skipped", 0))
+              print(f"| Total | Passed | Failed | Skipped / xfail |\n|---|---|---|---|")
+              print(f"| {total} | {total - failures - skipped} | {failures} | {skipped} |")
+              known = [
+                  (tc.get("classname"), tc.get("name"), (tc.find("skipped").get("message") or ""))
+                  for tc in suite.iter("testcase")
+                  if tc.find("skipped") is not None and tc.find("skipped").get("type") == "pytest.xfail"
+              ]
+              if known:
+                  print("\n### Known bugs (strict xfail)\n")
+                  for cls, name, msg in known:
+                      print(f"- `{cls}::{name}` — {msg}")
+          if os.path.exists("coverage.xml"):
+              cov = ET.parse("coverage.xml").getroot()
+              print(f"\n**Coverage:** {float(cov.get('line-rate')) * 100:.1f}% lines, "
+                    f"{float(cov.get('branch-rate')) * 100:.1f}% branches")
+          PY
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            reports/
+            coverage.xml
+            htmlcov/
+          retention-days: 14
