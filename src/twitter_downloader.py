@@ -7,6 +7,7 @@ from tqdm import tqdm
 from logs import log
 from base_downloader import BaseDownloader
 from youtube_downloader import YoutubeDownloader
+from progress import report
 
 class TwitterDownloader(BaseDownloader):
     """Class to download twitter videos
@@ -32,6 +33,7 @@ class TwitterDownloader(BaseDownloader):
     def download(self):
         """Extract the highest quality video url to download into a file"""
         api_url = f"https://twitsave.com/info?url={self.url}"
+        report('Fetching media information')
 
         response = requests.get(api_url)
         data = BeautifulSoup(response.text, "html.parser")
@@ -70,10 +72,15 @@ class TwitterDownloader(BaseDownloader):
 
         download_path = os.path.join(self.output_path, file_name)
 
+        downloaded = 0
+        report('Downloading', 0 if total_size else None)
         with open(download_path, "wb") as file:
             for data in response.iter_content(block_size):
                 progress_bar.update(len(data))
                 file.write(data)
+                downloaded += len(data)
+                if total_size:
+                    report(fraction=downloaded / total_size)
 
         progress_bar.close()
         log(f"Downloaded {file_name} from {url}", "INFO")

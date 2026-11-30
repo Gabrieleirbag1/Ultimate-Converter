@@ -6,6 +6,7 @@ from logs import log
 from converter import ClassicConverter
 from base_downloader import BaseDownloader
 from file_manager import FileManager
+from progress import report, yt_dlp_progress_hook, yt_dlp_postprocessor_hook
 
 
 def get_js_runtimes() -> dict:
@@ -18,6 +19,14 @@ def get_js_runtimes() -> dict:
         return {'deno': {'path': deno.find_deno_bin()}}
     except Exception:
         return {'deno': {}}  # fall back to a deno found on the PATH
+
+
+def progress_options() -> dict:
+    """yt-dlp options reporting the download progress to the current job"""
+    return {
+        'progress_hooks': [yt_dlp_progress_hook],
+        'postprocessor_hooks': [yt_dlp_postprocessor_hook],
+    }
 
 class YoutubeDownloader(BaseDownloader):
     """Class to download youtube videos and playlists
@@ -115,7 +124,10 @@ class YoutubeDownloader(BaseDownloader):
             'outtmpl': os.path.join(self.output_path, f'%(title).80s_{timestamp}%(playlist_index&_{{}}|)s.%(ext)s'),
             'noplaylist': True,
             'js_runtimes': get_js_runtimes(),
+            **progress_options(),
         }
+
+        report('Fetching media information')
 
         with YoutubeDL(ydl_opts) as ydl:
             info_dict = ydl.extract_info(self.url, download=True)
@@ -131,7 +143,8 @@ class YoutubeDownloader(BaseDownloader):
         if not paths:
             raise ValueError(f"No media could be downloaded from {self.url}")
 
-        for path in paths:
+        for index, path in enumerate(paths, start=1):
+            report('Converting', detail=f"{index}/{len(paths)}" if len(paths) > 1 else '')
             self.final_file_name = path
             self.convert_file(path.rsplit('.', 1)[1])
             self.medias_list.append(self.final_file_name)
@@ -153,17 +166,20 @@ class YoutubeDownloader(BaseDownloader):
             'outtmpl': os.path.join(self.output_path, f'%(playlist).80s_{timestamp}/%(title).80s.%(ext)s'),
             'ignoreerrors': True,
             'js_runtimes': get_js_runtimes(),
+            **progress_options(),
         }
+
+        report('Fetching playlist information')
 
         download_dirs = set()
         with YoutubeDL(ydl_opts) as ydl:
             info_dict = ydl.extract_info(self.url, download=True)
             if not info_dict:
                 raise ValueError(f"Could not extract playlist information from {self.url}")
-            for entry in info_dict.get('entries') or []:
-                if not entry:
-                    # Unavailable / private video skipped by ignoreerrors
-                    continue
+            entries = [entry for entry in info_dict.get('entries') or [] if entry]
+            for index, entry in enumerate(entries, start=1):
+                # Unavailable / private videos (None) were skipped by ignoreerrors
+                report('Converting', detail=f"{index}/{len(entries)}")
                 log(f"Downloading {entry.get('title')}", "INFO")
                 self.final_file_name = self.get_downloaded_path(ydl, entry)
                 download_dirs.add(os.path.dirname(self.final_file_name))

@@ -3,10 +3,12 @@ import shutil
 import subprocess
 import uuid
 import re
+import threading
 from logs import log
 from converter import ClassicConverter
 from file_manager import FileManager
 from utils import SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET
+from progress import current, report
 
 class SpotifyDownloader:
     def __init__(self, url, output_path, format):
@@ -39,9 +41,14 @@ class SpotifyDownloader:
             '--client-secret', SPOTIFY_CLIENT_SECRET
         ]
 
+        report('Downloading')
+        stop_watching = self.watch_downloaded_songs()
         try:
             # Use bytes mode instead of text mode to avoid encoding issues
-            result = subprocess.run(command, check=True, capture_output=True, text=False)
+            try:
+                result = subprocess.run(command, check=True, capture_output=True, text=False)
+            finally:
+                stop_watching.set()
             log(f"Downloaded successfully to {self.unique_dir}", "INFO")
 
             # Safely decode output with error handling
@@ -69,6 +76,36 @@ class SpotifyDownloader:
             # The temporary directory is empty once the media were moved/zipped
             self.remove_unique_directory()
 
+    def count_downloaded_songs(self) -> int:
+        """Number of songs spotdl has finished writing in the temporary directory"""
+        try:
+            return sum(1 for f in os.listdir(self.unique_dir) if f.endswith('.mp3'))
+        except OSError:
+            return 0
+
+    def watch_downloaded_songs(self, interval: float = 1.0) -> threading.Event:
+        """Show the number of downloaded songs while spotdl runs
+
+        spotdl only prints the size of an album/playlist when it is done, so the
+        progress can only count the songs already downloaded.
+
+        :param float interval: Seconds between two checks of the temporary directory
+        :return: Event to set to stop watching
+        :rtype: threading.Event"""
+        stop = threading.Event()
+        job = current()
+        if job is None or self.type == 'track':
+            return stop
+
+        def watch():
+            while not stop.wait(interval):
+                count = self.count_downloaded_songs()
+                if count:
+                    job.update(detail=f"{count} song{'s' if count > 1 else ''} downloaded")
+
+        threading.Thread(target=watch, daemon=True).start()
+        return stop
+
     def move_to_output(self, file_path: str) -> str:
         """Move a downloaded file from the temporary directory to the output folder
 
@@ -86,6 +123,7 @@ class SpotifyDownloader:
 
     def convert_file(self, file_path, extension):
         if self.format != extension:
+            report('Converting')
             converter = ClassicConverter(file_path, self.format)
             if not converter.convert():
                 log(f"Error converting file: {file_path}", "ERROR")

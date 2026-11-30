@@ -7,6 +7,7 @@ from logs import log
 from utils import INSTAGRAM_FILENAME, INSTAGRAM_USERNAME
 from base_downloader import BaseDownloader
 from file_manager import FileManager
+from progress import report, yt_dlp_progress_hook, yt_dlp_postprocessor_hook
 
 SHORTCODE_RE = re.compile(r"instagram\.com/(?:[^/?#]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)", re.IGNORECASE)
 IMAGE_CONTENT_TYPES = {'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic'}
@@ -95,6 +96,7 @@ class InstagramDownloader(BaseDownloader):
     def download(self):
         """Download the instagram post (instaloader first, yt-dlp as fallback)"""
         shortcode = self.get_shortcode()
+        report('Fetching media information')
         try:
             post = Post.from_shortcode(self.loader.context, shortcode)
             if post.typename == 'GraphSidecar':
@@ -138,6 +140,8 @@ class InstagramDownloader(BaseDownloader):
             'ignore_no_formats_error': True,
             'quiet': True,
             'js_runtimes': get_js_runtimes(),
+            'progress_hooks': [yt_dlp_progress_hook],
+            'postprocessor_hooks': [yt_dlp_postprocessor_hook],
         }
         with YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(self.url, download=False)
@@ -145,6 +149,7 @@ class InstagramDownloader(BaseDownloader):
                 raise ValueError(f"Could not extract information from {self.url}")
             nodes = [n for n in info.get('entries') or [] if n] if info.get('entries') is not None else [info]
             for index, node in enumerate(nodes, start=1):
+                report('Downloading', detail=f"{index}/{len(nodes)}" if len(nodes) > 1 else '')
                 if node.get('formats'):
                     node = ydl.process_ie_result(node, download=True)
                     self.final_file_name = YoutubeDownloader.get_downloaded_path(ydl, node)
@@ -197,6 +202,7 @@ class InstagramDownloader(BaseDownloader):
 
         :param Post post: The instagram post object"""
         for index, node in enumerate(post.get_sidecar_nodes(), start=1):
+            report('Downloading', detail=f"media {index}")
             if node.is_video:
                 self.download_file(node.video_url, f"{post.shortcode}_{index}", post.date_utc, 'mp4')
             else:
@@ -218,6 +224,7 @@ class InstagramDownloader(BaseDownloader):
         :param str extension: Extension of the media file served by Instagram"""
         self.generate_file_name(file_name, extension)
         log(f"Downloading {self.final_file_name} from {file_url}", "INFO")
+        report('Downloading')
         base_path = self.final_file_name.rsplit(".", 1)[0]
         self.loader.download_pic(base_path, file_url, date)
         if not os.path.exists(self.final_file_name):

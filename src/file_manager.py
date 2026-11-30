@@ -3,6 +3,7 @@ import random
 import zipfile
 import re
 from logs import log
+from progress import report
 
 class FileManager:
     """Class to manage the files downloaded from the web
@@ -57,8 +58,10 @@ class FileManager:
     def make_archive(self):
         """Create a zip archive of the media files"""
         self.get_unique_output_file()
+        report('Creating archive', 0)
         with zipfile.ZipFile(self.zip_final_filename, 'w') as zipf:
-            for file in self.media_files:
+            for index, file in enumerate(self.media_files, start=1):
+                report(fraction=(index - 1) / len(self.media_files))
                 log(f"Adding {file} to archive", "DEBUG")
                 file_path = os.path.join(self.output_path, file)
                 try:

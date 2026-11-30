@@ -3,6 +3,7 @@ import subprocess, os, random, ffmpeg, patoolib
 
 from utils import AUDIO, IMAGE, VIDEO, VECTOR, ARCHIVE, AUTOTRACE_VECTOR
 from logs import log
+from progress import report, run_ffmpeg
 
 class BaseConverter:
     """Base class for the different types of converters
@@ -73,7 +74,9 @@ class ArchiveConverter(BaseConverter):
         unique_dir = os.path.join(self.output_dir, self.get_unique_output_file(self.input_file_name, 'dir'))
         try:
             os.makedirs(unique_dir, exist_ok=True)
+            report('Extracting archive')
             patoolib.extract_archive(self.input_file, outdir=unique_dir)
+            report('Creating archive')
             # Change the working directory to the unique directory
             cwd = os.getcwd()
             os.chdir(unique_dir)
@@ -135,6 +138,7 @@ class ImageToVectorConverter(BaseConverter):
         try:
             # args = self.format_options.get(self.type_output_file, [])
             # subprocess.run(['potrace', bmp_file] + args + ['-o', self.output_file])
+            report('Vectorizing')
             script_dir_name = os.path.dirname(os.path.realpath(__file__))
             subprocess.run(['docker', 'run', '--rm', '-v', f"{script_dir_name}:{script_dir_name}", '-w', script_dir_name, 'autotrace', '-preserve-width', '-color-count', str(AUTOTRACE_VECTOR[self.type_output_file]), bmp_file, '-output-file', self.output_file, '-output-format', self.type_output_file], check=True)
             log(f'Converted {self.input_file} to {self.output_file}', "DEBUG")
@@ -202,6 +206,7 @@ class VectorConverter(BaseConverter):
                 if not self.convert_to_png():
                     return False
             log(f'Converting {self.input_file} to {self.output_file} (VECTOR)', "DEBUG")
+            report('Converting vector')
             subprocess.run(['docker', 'exec', 'inkscape', 'inkscape', self.input_file, '--export-type=' + self.type_output_file, '--export-filename=' + self.output_file], check=True)
             if self.original_type_output_file != self.type_output_file:
                 converter = ClassicConverter(self.output_file, self.original_type_output_file)
@@ -235,18 +240,20 @@ class ClassicConverter(BaseConverter):
         
         :return: True if the conversion was successful, False otherwise
         :rtype: bool"""
+        report('Converting')
         try:
             if self.type_output_file == 'rm':
                 width, height = self.convert_xbit(16)
-                ffmpeg.input(self.input_file).output(self.output_file, vf=f'scale={width}:{height}', strict='-2').run(capture_stdout=True, capture_stderr=True)
+                stream = ffmpeg.input(self.input_file).output(self.output_file, vf=f'scale={width}:{height}', strict='-2')
             elif self.type_output_file in AUDIO:
                 # Audio only: drop video streams (e.g. .ogg would otherwise get a theora track)
-                ffmpeg.input(self.input_file).output(self.output_file, vn=None, strict='-2').run(capture_stdout=True, capture_stderr=True)
+                stream = ffmpeg.input(self.input_file).output(self.output_file, vn=None, strict='-2')
             elif self.type_output_file in IMAGE and self.type_output_file != 'gif':
                 # Still image from a video / animated gif: keep only the first frame
-                ffmpeg.input(self.input_file).output(self.output_file, vframes=1).run(capture_stdout=True, capture_stderr=True)
+                stream = ffmpeg.input(self.input_file).output(self.output_file, vframes=1)
             else:
-                ffmpeg.input(self.input_file).output(self.output_file, strict='-2').run(capture_stdout=True, capture_stderr=True)
+                stream = ffmpeg.input(self.input_file).output(self.output_file, strict='-2')
+            run_ffmpeg(stream, self.input_file)
             log(f'File converted successfully: {self.output_file_name}', "INFO")
             return True
         except ffmpeg.Error as e:
