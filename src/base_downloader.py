@@ -24,6 +24,7 @@ class BaseDownloader():
             converter = ClassicConverter(self.final_file_name, self.format)
             if not converter.convert():
                 log(f"Error converting file: {self.final_file_name}", "ERROR")
+                raise RuntimeError(f"Could not convert {os.path.basename(self.final_file_name)} to {self.format}")
             if os.path.exists(self.final_file_name):
                 os.remove(self.final_file_name)
             self.final_file_name = converter.output_file

@@ -40,16 +40,21 @@ class YoutubeDownloader(BaseDownloader):
         self.medias_list: list[str] = []
 
     def get_yt_dlp_format(self) -> str:
-        """Generate yt-dlp format string based on user parameters"""
-        video_format = 'bestvideo'
-        
-        if hasattr(self, 'resolution') and self.resolution != 'best':
-            video_format += f"[height<={self.resolution}]"
-        
-        if hasattr(self, 'codec') and self.codec != 'best':
-            video_format += f"[vcodec^={self.codec}]"
-            
-        return f"{video_format}+bestaudio/best"
+        """Generate yt-dlp format string based on user parameters
+
+        Resolution and codec are preferences: when no stream matches them,
+        yt-dlp falls back to the best available streams instead of failing."""
+        filters = ''
+
+        if getattr(self, 'resolution', 'best') != 'best':
+            filters += f"[height<={self.resolution}]"
+
+        if getattr(self, 'codec', 'best') != 'best':
+            filters += f"[vcodec^={self.codec}]"
+
+        if not filters:
+            return "bestvideo+bestaudio/best"
+        return f"bestvideo{filters}+bestaudio/best{filters}/bestvideo+bestaudio/best"
 
     def download(self):
         """Download the youtube video or playlist"""
@@ -67,25 +72,64 @@ class YoutubeDownloader(BaseDownloader):
             converter = ClassicConverter(file_path, self.format)
             if not converter.convert():
                 log(f"Error converting file: {self.final_file_name}", "ERROR")
+                raise RuntimeError(f"Could not convert {os.path.basename(self.final_file_name)} to {self.format}")
             if os.path.exists(self.final_file_name):
                 os.remove(self.final_file_name)
             self.final_file_name = converter.output_file
+
+    @staticmethod
+    def get_downloaded_path(ydl: YoutubeDL, info: dict) -> str:
+        """Return the real path of a downloaded entry.
+
+        yt-dlp reports the final file (after merging video+audio) in
+        ``requested_downloads``; ``prepare_filename`` is only a fallback.
+
+        :param YoutubeDL ydl: The yt-dlp instance used for the download
+        :param dict info: The info dict of the downloaded entry
+        :return: Path of the downloaded file
+        :rtype: str"""
+        for download in reversed(info.get('requested_downloads') or []):
+            filepath = download.get('filepath')
+            if filepath:
+                return filepath
+        return ydl.prepare_filename(info)
 
     def download_video(self):
         """Download a single youtube video"""
         timestamp = time.strftime("%Y%m%d-%H%M%S")
         ydl_opts = {
             'format': self.get_yt_dlp_format(),
-            'outtmpl': os.path.join(self.output_path, f'%(title)s_{timestamp}.%(ext)s'),
+            # playlist_index is only set for multi-media posts (e.g. Twitter/X)
+            'outtmpl': os.path.join(self.output_path, f'%(title).80s_{timestamp}%(playlist_index&_{{}}|)s.%(ext)s'),
+            'noplaylist': True,
         }
 
         with YoutubeDL(ydl_opts) as ydl:
             info_dict = ydl.extract_info(self.url, download=True)
-            self.final_file_name = ydl.prepare_filename(info_dict)
-            yt_dl_extension = os.path.basename(self.final_file_name.rsplit('.', 1)[1])
-            self.final_file_name = self.final_file_name.replace("webm", yt_dl_extension)
+            if not info_dict:
+                raise ValueError(f"Could not extract information from {self.url}")
+            if info_dict.get('entries') is not None:
+                # Some extractors (e.g. Twitter/X) wrap a post in a playlist,
+                # even when it only contains one video.
+                paths = [self.get_downloaded_path(ydl, entry) for entry in info_dict['entries'] if entry]
+            else:
+                paths = [self.get_downloaded_path(ydl, info_dict)]
 
-        self.convert_file(yt_dl_extension)
+        if not paths:
+            raise ValueError(f"No media could be downloaded from {self.url}")
+
+        for path in paths:
+            self.final_file_name = path
+            self.convert_file(path.rsplit('.', 1)[1])
+            self.medias_list.append(self.final_file_name)
+
+        if len(self.medias_list) > 1:
+            title = re.sub(r'[|:*?"<>\\/]', '_', info_dict.get('title') or 'media')[:80]
+            file_manager = FileManager(self.medias_list, self.output_path, f"{title}_{timestamp}")
+            file_manager.make_archive()
+            self.final_file_name = file_manager.zip_final_filename
+        else:
+            self.medias_list = []
         log(f"Downloaded {self.final_file_name} in {self.media} media with {self.quality} quality", "INFO")
 
     def download_playlist(self):
@@ -93,28 +137,40 @@ class YoutubeDownloader(BaseDownloader):
         timestamp = time.strftime("%Y%m%d-%H%M%S")
         ydl_opts = {
             'format': self.get_yt_dlp_format(),
-            'outtmpl': os.path.join(self.output_path, f'%(playlist)s_{timestamp}/%(title)s.%(ext)s'),
+            'outtmpl': os.path.join(self.output_path, f'%(playlist).80s_{timestamp}/%(title).80s.%(ext)s'),
+            'ignoreerrors': True,
         }
 
+        download_dirs = set()
         with YoutubeDL(ydl_opts) as ydl:
             info_dict = ydl.extract_info(self.url, download=True)
-            for entry in info_dict['entries']:
-                log(f"Downloading {entry['title']}", "INFO")
-                self.final_file_name = ydl.prepare_filename(entry)
-                yt_dl_extension = os.path.basename(self.final_file_name.rsplit('.', 1)[1])
-                log('File name: ' + self.final_file_name, "DEBUG")
-                self.final_file_name = self.final_file_name.replace("webm", yt_dl_extension)
-                log(f"Extension: {yt_dl_extension}", "DEBUG")
+            if not info_dict:
+                raise ValueError(f"Could not extract playlist information from {self.url}")
+            for entry in info_dict.get('entries') or []:
+                if not entry:
+                    # Unavailable / private video skipped by ignoreerrors
+                    continue
+                log(f"Downloading {entry.get('title')}", "INFO")
+                self.final_file_name = self.get_downloaded_path(ydl, entry)
+                download_dirs.add(os.path.dirname(self.final_file_name))
+                yt_dl_extension = self.final_file_name.rsplit('.', 1)[1]
                 log(f"Final file name: {self.final_file_name}", "DEBUG")
                 self.convert_file(yt_dl_extension)
                 self.medias_list.append(self.final_file_name)
                 log(self.medias_list, "DEBUG")
-        
-        playlist_title = re.sub(r'[|:*?"<>\\/]', '_', info_dict['title'])
+
+        if not self.medias_list:
+            raise ValueError(f"No media could be downloaded from playlist {self.url}")
+
+        playlist_title = re.sub(r'[|:*?"<>\\/]', '_', info_dict.get('title') or 'playlist')
         file_manager = FileManager(self.medias_list, self.output_path, playlist_title)
         file_manager.make_archive()
         self.final_file_name = file_manager.zip_final_filename
-        playlist_dir = os.path.join(self.output_path, f"{playlist_title}_{timestamp}")
-        if os.path.exists(playlist_dir):
-            os.rmdir(playlist_dir)
-        log(f"Downloaded playlist: {info_dict['title']}", "INFO")
+        download_dirs.add(os.path.join(self.output_path, f"{playlist_title}_{timestamp}"))
+        for directory in download_dirs:
+            if os.path.isdir(directory) and os.path.abspath(directory) != os.path.abspath(self.output_path):
+                try:
+                    os.rmdir(directory)
+                except OSError:
+                    log(f"Could not remove playlist directory {directory}", "WARNING")
+        log(f"Downloaded playlist: {info_dict.get('title')}", "INFO")

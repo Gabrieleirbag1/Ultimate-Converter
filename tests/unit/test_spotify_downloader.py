@@ -8,7 +8,7 @@ import pytest
 
 import spotify_downloader as smod
 from spotify_downloader import SpotifyDownloader
-from tests.helpers import has_log, known_bug
+from tests.helpers import has_log
 
 
 @pytest.fixture(autouse=True)
@@ -101,8 +101,19 @@ def test_track_mp3_no_conversion(out, mocker):
     conv = mocker.patch.object(smod, "ClassicConverter")
     s = SpotifyDownloader("https://open.spotify.com/track/1", str(out), "mp3")
     s.download()
-    assert s.final_file_name == os.path.join(s.unique_dir, "Artist - Song.mp3")
+    assert s.final_file_name == os.path.join(str(out), "Artist - Song.mp3")
+    assert os.path.isfile(s.final_file_name)
+    assert not os.path.exists(s.unique_dir), "temporary directory removed"
     conv.assert_not_called()
+
+
+def test_track_name_collision_in_output(out, mocker):
+    (out / "Song.mp3").write_bytes(b"old")
+    mocker.patch.object(smod.subprocess, "run", side_effect=_fake_run({"Song.mp3": b"new"}))
+    s = SpotifyDownloader("https://open.spotify.com/track/1", str(out), "mp3")
+    s.download()
+    assert s.final_file_name == os.path.join(str(out), "Song_1.mp3")
+    assert (out / "Song.mp3").read_bytes() == b"old"
 
 
 def test_track_converted_to_requested_format(out, mocker):
@@ -112,7 +123,7 @@ def test_track_converted_to_requested_format(out, mocker):
     conv.return_value.output_file = "/out/Song_converted.flac"
     s = SpotifyDownloader("https://open.spotify.com/track/1", str(out), "flac")
     s.download()
-    src = os.path.join(s.unique_dir, "Song.mp3")
+    src = os.path.join(str(out), "Song.mp3")
     conv.assert_called_once_with(src, "flac")
     assert not os.path.exists(src)
     assert s.final_file_name == "/out/Song_converted.flac"
@@ -121,9 +132,29 @@ def test_track_converted_to_requested_format(out, mocker):
 def test_track_with_no_file_logs_error(out, mocker, logs):
     mocker.patch.object(smod.subprocess, "run", side_effect=_fake_run({}))
     s = SpotifyDownloader("https://open.spotify.com/track/1", str(out), "mp3")
-    with pytest.raises(IndexError):
+    with pytest.raises(FileNotFoundError, match="did not produce any file"):
         s.download()
     assert has_log(logs(), "ERROR", "No files found")
+    assert not os.path.exists(s.unique_dir)
+
+
+def test_album_with_no_file_raises(out, mocker):
+    mocker.patch.object(smod.subprocess, "run", side_effect=_fake_run({}, b"Found 0 songs in X ("))
+    s = SpotifyDownloader("https://open.spotify.com/album/1", str(out), "mp3")
+    with pytest.raises(FileNotFoundError):
+        s.download()
+    assert list(out.iterdir()) == []
+
+
+@pytest.mark.parametrize("cid,secret", [(None, "s"), ("c", None), ("", "")])
+def test_missing_credentials_raise_before_docker(out, mocker, monkeypatch, cid, secret):
+    monkeypatch.setattr(smod, "SPOTIFY_CLIENT_ID", cid)
+    monkeypatch.setattr(smod, "SPOTIFY_CLIENT_SECRET", secret)
+    run = mocker.patch.object(smod.subprocess, "run")
+    with pytest.raises(ValueError, match="Spotify credentials are missing"):
+        SpotifyDownloader("https://open.spotify.com/track/1", str(out), "mp3").download()
+    run.assert_not_called()
+    assert list(out.iterdir()) == []
 
 
 def test_album_is_zipped_with_parsed_title(out, mocker):
@@ -162,22 +193,24 @@ def test_album_tracks_converted_when_format_differs(out, mocker):
     conv.assert_called_once_with(os.path.join(s.unique_dir, "a.mp3"), "mp3")
 
 
-def test_called_process_error_is_logged_not_raised(out, mocker, logs):
+def test_called_process_error_is_logged_and_raised(out, mocker, logs):
     mocker.patch.object(
         smod.subprocess, "run",
         side_effect=subprocess.CalledProcessError(1, "docker", stderr="rate limited".encode()),
     )
     s = SpotifyDownloader("https://open.spotify.com/track/1", str(out), "mp3")
-    s.download()
+    with pytest.raises(RuntimeError, match="spotdl failed"):
+        s.download()
     lines = logs()
     assert has_log(lines, "ERROR", "Error during download")
     assert has_log(lines, "ERROR", "rate limited")
-    assert s.final_file_name == ""
+    assert list(out.iterdir()) == [], "temporary directory removed on failure"
 
 
 def test_called_process_error_without_stderr(out, mocker, logs):
     mocker.patch.object(smod.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "docker"))
-    SpotifyDownloader("https://open.spotify.com/track/1", str(out), "mp3").download()
+    with pytest.raises(RuntimeError):
+        SpotifyDownloader("https://open.spotify.com/track/1", str(out), "mp3").download()
     assert has_log(logs(), "ERROR", "No stderr output")
 
 
@@ -205,7 +238,8 @@ class TestConvertFile:
         conv = mocker.patch.object(smod, "ClassicConverter")
         conv.return_value.convert.return_value = False
         conv.return_value.output_file = "/x.wav"
-        assert SpotifyDownloader("u", str(out), "wav").convert_file("/missing.mp3", "mp3") == "/x.wav"
+        with pytest.raises(RuntimeError, match="Could not convert missing.mp3 to wav"):
+            SpotifyDownloader("u", str(out), "wav").convert_file("/missing.mp3", "mp3")
         assert has_log(logs(), "ERROR", "Error converting file")
 
 
@@ -237,7 +271,6 @@ def test_create_zip_retries_after_unicode_error(out, mocker, tmp_path):
     assert s.final_file_name == "/out/retry.zip"
 
 
-@known_bug("the rename warning logs the raw (surrogate) file name: print() raises UnicodeEncodeError on a strict UTF-8 stdout (spotify_downloader.py:114)")
 def test_album_files_with_undecodable_names_are_renamed(out, mocker, logs):
     stdout = b"Found 1 songs in T ("
 
@@ -255,7 +288,6 @@ def test_album_files_with_undecodable_names_are_renamed(out, mocker, logs):
     assert has_log(logs(), "WARNING", "Renamed file with problematic characters")
 
 
-@known_bug("the zip retry path logs the raw (surrogate) file name: print() raises UnicodeEncodeError on a strict UTF-8 stdout (spotify_downloader.py:159)")
 def test_create_zip_retry_renames_unencodable_paths(out, mocker, tmp_path, logs):
     bad = os.fsdecode(os.fsencode(str(tmp_path)) + b"/t\xff.mp3")
     with open(os.fsencode(bad), "wb") as f:

@@ -91,7 +91,10 @@ class TestConvertFile:
         conv = mocker.patch.object(base_downloader, "ClassicConverter")
         conv.return_value.convert.return_value = False
         conv.return_value.output_file = "/out/x.mp3"
-        dl.final_file_name = str(tmp_path / "missing.wav")
-        dl.convert_file("wav")
+        original = tmp_path / "a.wav"
+        original.write_bytes(b"wav")
+        dl.final_file_name = str(original)
+        with pytest.raises(RuntimeError, match="Could not convert a.wav to mp3"):
+            dl.convert_file("wav")
         assert has_log(logs(), "ERROR", "Error converting file")
-        assert dl.final_file_name == "/out/x.mp3"
+        assert original.exists(), "original kept when conversion fails"

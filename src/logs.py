@@ -34,4 +34,6 @@ def log(message: str, level: Optional[str] = "INFO"):
         "DEBUG": LogColors.OKCYAN,
         "CRITICAL": LogColors.HEADER
     }.get(level, LogColors.ENDC)
-    print(f"{color}[{level}] {message}{LogColors.ENDC}")
+    # Lone surrogates (undecodable file names) cannot be written to a UTF-8 stream
+    text = str(message).encode('utf-8', 'backslashreplace').decode('utf-8')
+    print(f"{color}[{level}] {text}{LogColors.ENDC}")

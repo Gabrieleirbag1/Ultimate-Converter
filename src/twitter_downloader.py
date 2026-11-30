@@ -86,6 +86,6 @@ class TwitterDownloader(BaseDownloader):
         else:
             self.url = sys.argv[1]
             if self.url:
-                self.download_twitter_video(self.url)
+                self.download()
             else:
                 log("Invalid Twitter video URL provided.", "ERROR")

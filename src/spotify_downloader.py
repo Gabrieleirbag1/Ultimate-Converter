@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import uuid
 import re
@@ -20,12 +21,14 @@ class SpotifyDownloader:
 
     def download(self):
         self.check_spotify_type()
+        if not SPOTIFY_CLIENT_ID or not SPOTIFY_CLIENT_SECRET:
+            raise ValueError("Spotify credentials are missing: fill CLIENT_ID and CLIENT_SECRET in src/secrets/spotify.secret")
         self.create_unique_directory()
         script_dir_name = os.path.dirname(os.path.realpath(__file__))
         command = [
-            'docker', 'run', '--rm', 
-            '-v', f"{script_dir_name}:{script_dir_name}", 
-            '-w', script_dir_name, 
+            'docker', 'run', '--rm',
+            '-v', f"{script_dir_name}:{script_dir_name}",
+            '-w', script_dir_name,
             'spotdl',
             'download',
             self.url,
@@ -35,34 +38,58 @@ class SpotifyDownloader:
             '--client-id', SPOTIFY_CLIENT_ID,
             '--client-secret', SPOTIFY_CLIENT_SECRET
         ]
-        
+
         try:
             # Use bytes mode instead of text mode to avoid encoding issues
             result = subprocess.run(command, check=True, capture_output=True, text=False)
             log(f"Downloaded successfully to {self.unique_dir}", "INFO")
-            
+
             # Safely decode output with error handling
             output = result.stdout.decode('utf-8', errors='replace')
             log(output, "DEBUG")
-            
+
             if self.type == 'track':
                 self.set_final_file_name_for_track()
+                if not self.final_file_name:
+                    raise FileNotFoundError(f"spotdl did not produce any file for {self.url}")
+                self.final_file_name = self.move_to_output(self.final_file_name)
                 self.final_file_name = self.convert_file(self.final_file_name, os.path.basename(self.final_file_name.rsplit('.', 1)[1]))
             else:
                 self.set_medias_list_for_album_or_playlist(output)
+                if not self.medias_list:
+                    raise FileNotFoundError(f"spotdl did not produce any file for {self.url}")
                 self.create_zip_for_album_or_playlist()
-                self.remove_unique_directory()
         except subprocess.CalledProcessError as e:
             log(f"Error during download: {e}", "ERROR")
             # Safely decode stderr with error handling
             stderr_output = e.stderr.decode('utf-8', errors='replace') if e.stderr else "No stderr output"
             log(f"Error output: {stderr_output}", "ERROR")
+            raise RuntimeError(f"spotdl failed for {self.url}") from e
+        finally:
+            # The temporary directory is empty once the media were moved/zipped
+            self.remove_unique_directory()
+
+    def move_to_output(self, file_path: str) -> str:
+        """Move a downloaded file from the temporary directory to the output folder
+
+        :param str file_path: Path of the downloaded file
+        :return: The new path of the file
+        :rtype: str"""
+        base_name, extension = os.path.splitext(os.path.basename(file_path))
+        destination = os.path.join(self.output_path, f"{base_name}{extension}")
+        counter = 1
+        while os.path.exists(destination):
+            destination = os.path.join(self.output_path, f"{base_name}_{counter}{extension}")
+            counter += 1
+        shutil.move(file_path, destination)
+        return destination
 
     def convert_file(self, file_path, extension):
         if self.format != extension:
             converter = ClassicConverter(file_path, self.format)
             if not converter.convert():
                 log(f"Error converting file: {file_path}", "ERROR")
+                raise RuntimeError(f"Could not convert {os.path.basename(file_path)} to {self.format}")
             if os.path.exists(file_path):
                 os.remove(file_path)
             return converter.output_file

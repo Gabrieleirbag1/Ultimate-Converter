@@ -4,7 +4,7 @@ import os
 import pytest
 
 import twitter_downloader as tmod
-from tests.helpers import has_log, known_bug
+from tests.helpers import has_log
 from twitter_downloader import TwitterDownloader
 
 TWEET = "https://x.com/user/status/123"
@@ -81,8 +81,8 @@ def test_check_url_website_without_argv_logs_error(td, monkeypatch, logs):
     assert has_log(logs(), "ERROR", "Please provide the Twitter video URL")
 
 
-@known_bug("check_url_website calls self.download_twitter_video which does not exist (twitter_downloader.py:89)")
 def test_check_url_website_with_url(td, monkeypatch, mocker):
     monkeypatch.setattr(tmod.sys, "argv", ["prog", TWEET])
-    mocker.patch.object(td, "download")
+    dl = mocker.patch.object(td, "download")
     td.check_url_website()
+    dl.assert_called_once_with()

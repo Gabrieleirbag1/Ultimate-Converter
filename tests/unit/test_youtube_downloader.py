@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import youtube_downloader as ytmod
-from tests.helpers import has_log, known_bug
+from tests.helpers import has_log
 from youtube_downloader import YoutubeDownloader
 
 
@@ -64,10 +64,10 @@ def test_defaults(tmp_path):
     "res,codec,expected",
     [
         ("best", "best", "bestvideo+bestaudio/best"),
-        ("720", "best", "bestvideo[height<=720]+bestaudio/best"),
-        ("best", "vp9", "bestvideo[vcodec^=vp9]+bestaudio/best"),
-        ("1080", "avc", "bestvideo[height<=1080][vcodec^=avc]+bestaudio/best"),
-        ("2160", "av01", "bestvideo[height<=2160][vcodec^=av01]+bestaudio/best"),
+        ("720", "best", "bestvideo[height<=720]+bestaudio/best[height<=720]/bestvideo+bestaudio/best"),
+        ("best", "vp9", "bestvideo[vcodec^=vp9]+bestaudio/best[vcodec^=vp9]/bestvideo+bestaudio/best"),
+        ("1080", "avc", "bestvideo[height<=1080][vcodec^=avc]+bestaudio/best[height<=1080][vcodec^=avc]/bestvideo+bestaudio/best"),
+        ("2160", "av01", "bestvideo[height<=2160][vcodec^=av01]+bestaudio/best[height<=2160][vcodec^=av01]/bestvideo+bestaudio/best"),
     ],
 )
 def test_get_yt_dlp_format(tmp_path, res, codec, expected):
@@ -98,16 +98,64 @@ def test_download_dispatch(tmp_path, mocker, url, method):
     (vid if method == "download_playlist" else pl).assert_not_called()
 
 
+class TestGetDownloadedPath:
+    def test_prefers_requested_downloads(self):
+        ydl = MagicMock()
+        info = {"requested_downloads": [{"filepath": "/a.f137.mp4"}, {"filepath": "/final.mkv"}]}
+        assert YoutubeDownloader.get_downloaded_path(ydl, info) == "/final.mkv"
+        ydl.prepare_filename.assert_not_called()
+
+    @pytest.mark.parametrize("info", [{}, {"requested_downloads": []}, {"requested_downloads": [{}]}])
+    def test_falls_back_to_prepare_filename(self, info):
+        ydl = MagicMock()
+        ydl.prepare_filename.return_value = "/guess.webm"
+        assert YoutubeDownloader.get_downloaded_path(ydl, info) == "/guess.webm"
+
+
 class TestDownloadVideo:
+    def test_wrapped_single_entry_is_unwrapped(self, tmp_path, ydl_factory, classic, mocker):
+        """Twitter/X returns a one-entry playlist for a single video post."""
+        fm = mocker.patch.object(ytmod, "FileManager")
+        target = str(tmp_path / "tweet.mp4")
+        ydl_factory({"_type": "playlist", "title": "t", "entries": [{"id": "1"}]}, {"1": target})
+        y = YoutubeDownloader("https://x.com/u/status/1", str(tmp_path), format="mp4")
+        y.download_video()
+        assert y.final_file_name == target
+        assert y.medias_list == []
+        fm.assert_not_called()
+
+    def test_multi_video_post_is_zipped(self, tmp_path, ydl_factory, classic, mocker):
+        fm = mocker.patch.object(ytmod, "FileManager")
+        fm.return_value.zip_final_filename = "/out/post.zip"
+        files = {"1": str(tmp_path / "a.mp4"), "2": str(tmp_path / "b.mp4")}
+        ydl_factory({"_type": "playlist", "title": "A/B", "entries": [{"id": "1"}, None, {"id": "2"}]}, files)
+        y = YoutubeDownloader("https://x.com/u/status/1", str(tmp_path), format="mp4")
+        y.download_video()
+        assert fm.call_args.args[0] == [files["1"], files["2"]]
+        assert fm.call_args.args[2].startswith("A_B_")
+        assert y.final_file_name == "/out/post.zip"
+
+    @pytest.mark.parametrize("info", [None, {"_type": "playlist", "entries": []}])
+    def test_nothing_downloaded_raises(self, tmp_path, ydl_factory, info):
+        ydl_factory(info, {})
+        with pytest.raises(ValueError):
+            YoutubeDownloader("https://x.com/u/status/1", str(tmp_path)).download_video()
+
+    def test_single_video_ignores_playlist_parameter(self, tmp_path, ydl_factory, classic):
+        instances = ydl_factory({"id": "v"}, {"v": str(tmp_path / "t.mp4")})
+        YoutubeDownloader("https://www.youtube.com/watch?v=v&list=PL1", str(tmp_path)).download_video()
+        assert instances[0].opts["noplaylist"] is True
+
     def test_same_format_no_conversion(self, tmp_path, ydl_factory, classic, logs):
         target = str(tmp_path / "Title_20260101-000000.mp4")
         instances = ydl_factory({"id": "v"}, {"v": target})
         y = YoutubeDownloader("https://youtu.be/v", str(tmp_path), format="mp4", resolution="720")
         y.download_video()
         opts = instances[0].opts
-        assert opts["format"] == "bestvideo[height<=720]+bestaudio/best"
-        assert opts["outtmpl"].startswith(os.path.join(str(tmp_path), "%(title)s_"))
-        assert opts["outtmpl"].endswith(".%(ext)s")
+        assert opts["format"].startswith("bestvideo[height<=720]+bestaudio/")
+        assert opts["format"].endswith("/bestvideo+bestaudio/best")
+        assert opts["outtmpl"].startswith(os.path.join(str(tmp_path), "%(title).80s_"))
+        assert opts["outtmpl"].endswith("%(playlist_index&_{}|)s.%(ext)s")
         assert instances[0].extracted == ("https://youtu.be/v", True)
         classic.assert_not_called()
         assert y.final_file_name == target
@@ -132,10 +180,10 @@ class TestDownloadVideo:
     def test_conversion_failure_is_logged(self, tmp_path, ydl_factory, classic, logs):
         classic.return_value.convert.return_value = False
         ydl_factory({"id": "v"}, {"v": str(tmp_path / "t.webm")})
-        YoutubeDownloader("https://youtu.be/v", str(tmp_path), format="mp3").download_video()
+        with pytest.raises(RuntimeError, match="Could not convert t.webm to mp3"):
+            YoutubeDownloader("https://youtu.be/v", str(tmp_path), format="mp3").download_video()
         assert has_log(logs(), "ERROR", "Error converting file")
 
-    @known_bug("'.replace(\"webm\", ext)' also rewrites a title containing 'webm' (youtube_downloader.py:86)")
     def test_title_containing_webm_is_preserved(self, tmp_path, ydl_factory, classic):
         target = str(tmp_path / "my webm tutorial.mkv")
         ydl_factory({"id": "v"}, {"v": target})
@@ -153,7 +201,7 @@ class TestDownloadPlaylist:
         instances = ydl_factory(info, files)
         y = YoutubeDownloader("https://youtube.com/playlist?list=1", str(tmp_path), format="mp4")
         y.download_playlist()
-        assert "%(playlist)s_" in instances[0].opts["outtmpl"]
+        assert "%(playlist).80s_" in instances[0].opts["outtmpl"]
         assert y.medias_list == [files["1"], files["2"]]
         fm.assert_called_once_with(y.medias_list, str(tmp_path), "My_List")
         fm.return_value.make_archive.assert_called_once_with()
@@ -168,10 +216,37 @@ class TestDownloadPlaylist:
         y.download_playlist()
         assert y.medias_list == ["/out/converted.mp3"]
 
-    def test_empty_playlist_dir_is_removed(self, tmp_path, ydl_factory, mocker, monkeypatch):
-        mocker.patch.object(ytmod, "FileManager")
-        monkeypatch.setattr(ytmod.time, "strftime", lambda fmt: "STAMP")
-        (tmp_path / "L_STAMP").mkdir()
+    def test_empty_playlist_raises(self, tmp_path, ydl_factory, mocker):
+        fm = mocker.patch.object(ytmod, "FileManager")
         ydl_factory({"title": "L", "entries": []}, {})
+        with pytest.raises(ValueError, match="No media could be downloaded"):
+            YoutubeDownloader("https://youtube.com/playlist?list=1", str(tmp_path)).download_playlist()
+        fm.assert_not_called()
+
+    def test_extraction_failure_raises(self, tmp_path, ydl_factory):
+        ydl_factory(None, {})
+        with pytest.raises(ValueError, match="Could not extract playlist"):
+            YoutubeDownloader("https://youtube.com/playlist?list=1", str(tmp_path)).download_playlist()
+
+    def test_unavailable_entries_are_skipped(self, tmp_path, ydl_factory, mocker):
+        mocker.patch.object(ytmod, "FileManager")
+        info = {"title": "L", "entries": [None, {"id": "1", "title": "one"}]}
+        ydl_factory(info, {"1": str(tmp_path / "L" / "one.mp4")})
+        y = YoutubeDownloader("https://youtube.com/playlist?list=1", str(tmp_path), format="mp4")
+        y.download_playlist()
+        assert y.medias_list == [str(tmp_path / "L" / "one.mp4")]
+
+    def test_playlist_download_dir_is_removed(self, tmp_path, ydl_factory, mocker):
+        mocker.patch.object(ytmod, "FileManager")
+        pl_dir = tmp_path / "Weird ／ Name_STAMP"
+        pl_dir.mkdir()
+        info = {"title": "Weird / Name", "entries": [{"id": "1", "title": "one"}]}
+        ydl_factory(info, {"1": str(pl_dir / "one.mp4")})
+        YoutubeDownloader("https://youtube.com/playlist?list=1", str(tmp_path), format="mp4").download_playlist()
+        assert not pl_dir.exists()
+
+    def test_options(self, tmp_path, ydl_factory, mocker):
+        mocker.patch.object(ytmod, "FileManager")
+        instances = ydl_factory({"title": "L", "entries": [{"id": "1", "title": "one"}]}, {"1": str(tmp_path / "one.mp4")})
         YoutubeDownloader("https://youtube.com/playlist?list=1", str(tmp_path)).download_playlist()
-        assert not (tmp_path / "L_STAMP").exists()
+        assert instances[0].opts["ignoreerrors"] is True
