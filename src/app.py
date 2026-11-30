@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, redirect, url_for, flash, send_file, Response
+from flask import Flask, render_template, request, redirect, url_for, flash, send_file, Response, jsonify
 from flask_uploads import UploadSet, UploadNotAllowed, configure_uploads, ALL
 from apscheduler.schedulers.background import BackgroundScheduler
 from datetime import datetime, timedelta
@@ -10,8 +10,9 @@ from utils import ALLOWED_EXTENSIONS, FORMATS
 from converter import ManageConversion
 from models import Media, DownloadToken
 from logs import log
-from exception import ConvertError, DbError
+from exception import DbError
 from web import WebDownloader
+from progress import UserError, start_job, get_job
 
 app = Flask(__name__)
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///data.db'
@@ -219,58 +220,141 @@ def download(token: str) -> Response:
     flash('The download link has expired or is invalid.', "error")
     return redirect(url_for('home'))
 
+def wants_progress() -> bool:
+    """True when the form was posted by the progress bar script (see progress.js):
+    the work then runs in the background and the browser polls its progress."""
+    return request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+
+def run_in_background(task, *args) -> Response:
+    """Run a task in a background job, inside an application context
+
+    :return: The id of the job, polled on /progress/<job_id>/
+    :rtype: Response"""
+    def task_in_app_context():
+        with app.app_context():
+            return task(*args)
+
+    job = start_job(task_in_app_context)
+    return jsonify(job_id=job.id), 202
+
+def form_error(message: str, endpoint: str) -> Response:
+    """Report an error to the user, as JSON for the progress bar script or as a flash message"""
+    if wants_progress():
+        return jsonify(error=message), 400
+    flash(message, "error")
+    return redirect(url_for(endpoint))
+
+def save_upload(file) -> tuple[str, str]:
+    """Check and save an uploaded file
+
+    :return: The name of the saved file and its extension
+    :rtype: tuple[str, str]
+    :raises UserError: If the file is too big or not allowed"""
+    file_size = len(file.read())
+    file.seek(0)  # Reset file pointer to the beginning
+
+    if not check_size(file_size):
+        raise UserError('The total size of the output folder exceeds the maximum allowed size.')
+
+    filetype = get_full_extension(file.filename)
+    try:
+        if filetype in ALLOWED_EXTENSIONS:
+            return files.save(file), filetype
+        raise UploadNotAllowed
+    except UploadNotAllowed:
+        raise UserError('File type not allowed.')
+
+def run_conversion(filename: str, output_format: str, filetype: str) -> str:
+    """Convert an uploaded file and register the result
+
+    :return: The download token of the converted file
+    :rtype: str
+    :raises UserError: If the conversion failed"""
+    conversion = ManageConversion(filename, output_format, filetype)
+    try:
+        if conversion.converter.convert():
+            create_media(conversion.converter.output_file_name, os.path.basename(output_format), conversion.converter.output_file)
+            return create_token(conversion.converter.output_file)
+        raise UserError('An error occurred during the conversion. Please try again.')
+    finally:
+        remove_uploaded_file(conversion.converter.input_file)
+
+def run_web_download(url: str, filetype: str, resolution: str, codec: str) -> str:
+    """Download a media from the web and register it
+
+    :return: The download token of the downloaded file
+    :rtype: str
+    :raises UserError: If the download failed"""
+    web = WebDownloader(url, filetype, resolution=resolution, codec=codec)
+    if not web.setup_download():
+        raise UserError('An error occurred during the download. Please try again.')
+
+    original_filename = os.path.basename(web.filename)
+    safe_filename = sanitize_filename(original_filename)
+
+    if safe_filename != original_filename:
+        original_path = web.filename
+        new_path = os.path.join(os.path.dirname(original_path), safe_filename)
+        try:
+            os.rename(original_path, new_path)
+            filepath = new_path
+            log(f"Renamed file: {original_filename} → {safe_filename}", "INFO")
+        except OSError as e:
+            log(f"Error renaming file: {str(e)}", "ERROR")
+            remove_uploaded_file(original_path)
+            raise UserError('An error occurred while saving the downloaded file. Please try again.')
+    else:
+        filepath = web.filename
+
+    try:
+        file_size = os.path.getsize(filepath)
+    except FileNotFoundError:
+        log(f"File not found: {filepath}, cannot get its size", "ERROR")
+        raise UserError('The file could not be downloaded. Please check the URL and try again.')
+
+    if not check_size(file_size):
+        os.remove(filepath)
+        raise UserError('The total size of the output folder exceeds the maximum allowed size.')
+
+    create_media(safe_filename, os.path.basename(filetype), filepath)
+    return create_token(filepath)
+
 @app.route('/convert/', methods=['GET', 'POST'])
 def convert() -> Response:
     """This function converts the uploaded file to the desired format.
+
+    Posted by the progress bar script, the conversion runs in the background and
+    the id of its job is returned; otherwise the conversion is done before answering.
     
-    :return: The convert page or the download page.
-    :rtype: Response
-    
-    :raises UploadNotAllowed: If the file type is not allowed.
-    :raises ConvertError: If an error occurs during the conversion."""
+    :return: The convert page, the download page or the id of the conversion job.
+    :rtype: Response"""
     if request.method == 'POST' and 'file' in request.files:
-        file = request.files['file']
-        file_size = len(file.read())
-        file.seek(0)  # Reset file pointer to the beginning
-
-        if not check_size(file_size):
-            flash('The total size of the output folder exceeds the maximum allowed size.', "error")
-            return redirect(url_for('convert'))
-
-        filetype = get_full_extension(file.filename)
         output_format = request.form['file-format']
         try:
-            if filetype in ALLOWED_EXTENSIONS:
-                filename = files.save(file)
-            else:
-                raise UploadNotAllowed
-        except UploadNotAllowed:
-            flash('File type not allowed.', "error")
-            return redirect(url_for('convert'))
-        
+            filename, filetype = save_upload(request.files['file'])
+        except UserError as e:
+            return form_error(str(e), 'convert')
+
         log(filetype, "DEBUG")
         log(output_format, "DEBUG")
 
-        conversion = ManageConversion(filename, output_format, filetype)
+        if wants_progress():
+            return run_in_background(run_conversion, filename, output_format, filetype)
         try:
-            if conversion.converter.convert():
-                create_media(conversion.converter.output_file_name, os.path.basename(output_format), conversion.converter.output_file)
-                token = create_token(conversion.converter.output_file)
-                return redirect(url_for('download_page', token=token))
-            else:
-                raise ConvertError
-        except ConvertError:
-            flash('An error occurred during the conversion. Please try again.', "error")
-            return redirect(url_for('convert'))
-        finally: 
-            remove_uploaded_file(conversion.converter.input_file)
+            token = run_conversion(filename, output_format, filetype)
+        except UserError as e:
+            return form_error(str(e), 'convert')
+        return redirect(url_for('download_page', token=token))
     return render_template('convert.html')
 
 @app.route('/web/', methods=['GET', 'POST'])
 def web() -> Response:
     """This function downloads the file from the web.
+
+    Posted by the progress bar script, the download runs in the background and
+    the id of its job is returned; otherwise the download is done before answering.
     
-    :return: The web page or the download page.
+    :return: The web page, the download page or the id of the download job.
     :rtype: Response"""
     log(f'Getting form {request.form}', "DEBUG")
     if request.method == 'POST' and 'url' in request.form:
@@ -279,51 +363,31 @@ def web() -> Response:
         resolution = request.form.get('resolution', 'best')
         codec = request.form.get('codec', 'best')
         log(f"File format web {filetype}", "DEBUG")
-        web = WebDownloader(url, filetype, resolution=resolution, codec=codec)
-        
-        if web.setup_download():
-            original_filename = os.path.basename(web.filename)
-            safe_filename = sanitize_filename(original_filename)
-            
-            if safe_filename != original_filename:
-                original_path = web.filename
-                new_path = os.path.join(os.path.dirname(original_path), safe_filename)
-                try:
-                    os.rename(original_path, new_path)
-                    filepath = new_path
-                    log(f"Renamed file: {original_filename} → {safe_filename}", "INFO")
-                except OSError as e:
-                    log(f"Error renaming file: {str(e)}", "ERROR")
-                    remove_uploaded_file(original_path)
-                    flash('An error occurred while saving the downloaded file. Please try again.', "error")
-                    return redirect(url_for('web'))
-            else:
-                filepath = web.filename
-                
-            try:
-                file_size = os.path.getsize(filepath)
-            except FileNotFoundError:
-                flash('The file could not be downloaded. Please check the URL and try again.', "error")
-                log(f"File not found: {filepath}, cannot get its size", "ERROR")
-                return redirect(url_for('web'))
-            
-            if not check_size(file_size):
-                flash('The total size of the output folder exceeds the maximum allowed size.', "error")
-                os.remove(filepath)
-                return redirect(url_for('web'))
 
-            filetype = os.path.basename(filetype)
-            if os.path.exists(filepath):
-                create_media(safe_filename, filetype, filepath)
-                token = create_token(filepath)
-            else:
-                flash('An error occurred during the conversion', "error")
-                return redirect(url_for('web'))
-            return redirect(url_for('download_page', token=token))    
-        else:
-            flash('An error occurred during the download. Please try again.', "error")
-            return redirect(url_for('web'))
+        if wants_progress():
+            return run_in_background(run_web_download, url, filetype, resolution, codec)
+        try:
+            token = run_web_download(url, filetype, resolution, codec)
+        except UserError as e:
+            return form_error(str(e), 'web')
+        return redirect(url_for('download_page', token=token))
     return render_template('web.html')
+
+@app.route('/progress/<job_id>/')
+def progress(job_id: str) -> Response:
+    """This function returns the progress of a conversion or download job.
+
+    :param str job_id: The id of the job.
+
+    :return: The state of the job, with the download page URL once it is done.
+    :rtype: Response"""
+    job = get_job(job_id)
+    if job is None:
+        return jsonify(error='Unknown or expired task.'), 404
+    state = job.to_dict()
+    if job.status == 'done':
+        state['redirect'] = url_for('download_page', token=job.result)
+    return jsonify(state)
 
 def main():
     """This function initializes the database and starts the scheduler."""
