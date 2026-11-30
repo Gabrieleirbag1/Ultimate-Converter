@@ -1,26 +1,36 @@
-function checkUrlWebsite(url) {
-    const lowerUrl = url.toLowerCase();
-    if (lowerUrl.includes('youtube') || lowerUrl.includes('youtu.be')) {
-        return "Youtube";
-    } else if (lowerUrl.includes('tiktok')) {
-        return "TikTok";
-    } else if (lowerUrl.includes('reddit') || lowerUrl.includes('redd.it')) {
-        return "Reddit";
-    } else if (lowerUrl.includes('twitter') || lowerUrl.includes('x.com')) {
-        return "Twitter";
-    } else if (lowerUrl.includes('instagram')) {
-        return "Instagram";
-    } else if (lowerUrl.includes('spotify')) {
-        return "Spotify";
-    } else {
-        return null;
+// Keep in sync with the *_DOMAINS tuples of src/web.py
+const SITE_DOMAINS = {
+    Youtube: ['youtube.com', 'youtu.be'],
+    TikTok: ['tiktok.com'],
+    Reddit: ['reddit.com', 'redd.it'],
+    Twitter: ['twitter.com', 'x.com'],
+    Instagram: ['instagram.com'],
+    Spotify: ['spotify.com', 'spotify.link'],
+};
+
+function getHostname(url) {
+    const trimmed = url.trim();
+    try {
+        return new URL(trimmed.includes('://') ? trimmed : 'https://' + trimmed).hostname.toLowerCase();
+    } catch (e) {
+        return '';
     }
+}
+
+function checkUrlWebsite(url) {
+    const hostname = getHostname(url);
+    for (const [site, domains] of Object.entries(SITE_DOMAINS)) {
+        if (domains.some(domain => hostname === domain || hostname.endsWith('.' + domain))) {
+            return site;
+        }
+    }
+    return null;
 }
 
 function checkInstagramUrl(url) {
     const lowerUrl = url.toLowerCase();
     if (lowerUrl.includes('instagram')) {
-        if (lowerUrl.match(/\/reel\//)) {
+        if (lowerUrl.match(/\/reels?\//)) {
             return "Reel";
         } else if (lowerUrl.match(/\/p\//)) {
             return "Photo";

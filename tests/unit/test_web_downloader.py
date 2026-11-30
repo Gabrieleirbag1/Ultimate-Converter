@@ -4,7 +4,7 @@ import os
 import pytest
 
 import web
-from tests.helpers import has_log, known_bug
+from tests.helpers import has_log
 
 DOWNLOADERS = ("YoutubeDownloader", "RedditDownloader", "TwitterDownloader", "InstagramDownloader", "SpotifyDownloader")
 
@@ -100,13 +100,47 @@ def test_constructor_exception_returns_none(isolated_fs, mocks):
     assert web.WebDownloader("https://instagram.com/p/a/", "jpg").setup_download() is None
 
 
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        ("youtube.com/watch?v=1", "YoutubeDownloader"),
+        ("  https://youtu.be/1  ", "YoutubeDownloader"),
+        ("https://m.youtube.com/watch?v=1", "YoutubeDownloader"),
+        ("https://vm.tiktok.com/ZM1/", "YoutubeDownloader"),
+        ("https://mobile.twitter.com/u/status/1", "TwitterDownloader"),
+        ("https://spotify.link/abc", "SpotifyDownloader"),
+    ],
+)
+def test_routing_variants(isolated_fs, mocks, url, expected):
+    assert web.WebDownloader(url, "mp4").setup_download() is True
+    mocks[expected].assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://notyoutube.com/watch", "https://evil.com/?u=youtube.com", "https://youtube.com.evil.io/x",
+     "https://myinstagram.net/p/1", "http://[::1", "https://example.org/x.com/status/1"],
+)
+def test_lookalike_hosts_are_rejected(isolated_fs, mocks, url):
+    assert web.WebDownloader(url, "mp4").setup_download() is None
+    for m in mocks.values():
+        m.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "url,host",
+    [("https://WWW.YouTube.com/x", "www.youtube.com"), ("youtu.be/x", "youtu.be"), ("", ""), ("http://[::1", "")],
+)
+def test_get_hostname(url, host):
+    assert web.get_hostname(url) == host
+
+
 def test_youtube_has_priority_over_other_keywords(isolated_fs, mocks):
     web.WebDownloader("https://youtube.com/watch?v=1&ref=reddit", "mp4").setup_download()
     mocks["YoutubeDownloader"].assert_called_once()
     mocks["RedditDownloader"].assert_not_called()
 
 
-@known_bug("'x.com' is matched as a substring: netflix.com/box.com are routed to Twitter (web.py:31)")
 @pytest.mark.parametrize("url", ["https://www.netflix.com/watch/1", "https://app.box.com/s/abc"])
 def test_domains_containing_x_com_are_not_twitter(isolated_fs, mocks, url):
     assert web.WebDownloader(url, "mp4").setup_download() is None

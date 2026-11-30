@@ -54,9 +54,16 @@ def test_codec_options_are_valid():
 
 
 def test_web_js_supported_sites_match_backend_routing():
+    """SITE_DOMAINS in web.js must list exactly the domains routed by web.py."""
+    import web
+
     web_js = (SRC_DIR / "static" / "scripts" / "web.js").read_text()
-    for keyword in ("youtube", "youtu.be", "tiktok", "reddit", "redd.it", "twitter", "x.com", "instagram", "spotify"):
-        assert f"'{keyword}'" in web_js
-    web_py = (SRC_DIR / "web.py").read_text()
-    for keyword in ("youtube", "youtu.be", "tiktok", "reddit", "redd.it", "twitter", "x.com", "instagram", "spotify"):
-        assert f"'{keyword}'" in web_py
+    block = re.search(r"const SITE_DOMAINS = \{(.*?)\};", web_js, re.S)
+    assert block, "SITE_DOMAINS not found in web.js"
+    js = dict(re.findall(r"(\w+):\s*\[([^\]]*)\]", block.group(1)))
+    js = {site: set(re.findall(r"'([^']+)'", domains)) for site, domains in js.items()}
+    assert js["Youtube"] | js["TikTok"] == set(web.YOUTUBE_DOMAINS)
+    assert js["Reddit"] == set(web.REDDIT_DOMAINS)
+    assert js["Twitter"] == set(web.TWITTER_DOMAINS)
+    assert js["Instagram"] == set(web.INSTAGRAM_DOMAINS)
+    assert js["Spotify"] == set(web.SPOTIFY_DOMAINS)
