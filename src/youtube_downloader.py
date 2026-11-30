@@ -7,6 +7,18 @@ from converter import ClassicConverter
 from base_downloader import BaseDownloader
 from file_manager import FileManager
 
+
+def get_js_runtimes() -> dict:
+    """JavaScript runtime used by yt-dlp to solve YouTube challenges.
+
+    The ``deno`` PyPI package ships the binary inside the virtualenv, which is
+    not on the PATH under mod_wsgi: give yt-dlp its absolute path."""
+    try:
+        import deno
+        return {'deno': {'path': deno.find_deno_bin()}}
+    except Exception:
+        return {'deno': {}}  # fall back to a deno found on the PATH
+
 class YoutubeDownloader(BaseDownloader):
     """Class to download youtube videos and playlists
     
@@ -102,6 +114,7 @@ class YoutubeDownloader(BaseDownloader):
             # playlist_index is only set for multi-media posts (e.g. Twitter/X)
             'outtmpl': os.path.join(self.output_path, f'%(title).80s_{timestamp}%(playlist_index&_{{}}|)s.%(ext)s'),
             'noplaylist': True,
+            'js_runtimes': get_js_runtimes(),
         }
 
         with YoutubeDL(ydl_opts) as ydl:
@@ -139,6 +152,7 @@ class YoutubeDownloader(BaseDownloader):
             'format': self.get_yt_dlp_format(),
             'outtmpl': os.path.join(self.output_path, f'%(playlist).80s_{timestamp}/%(title).80s.%(ext)s'),
             'ignoreerrors': True,
+            'js_runtimes': get_js_runtimes(),
         }
 
         download_dirs = set()
