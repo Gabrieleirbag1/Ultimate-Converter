@@ -1,5 +1,6 @@
 import os
 import re
+import requests
 from instaloader import Post, Instaloader, RateController
 from instaloader.exceptions import TooManyRequestsException
 from logs import log
@@ -8,6 +9,26 @@ from base_downloader import BaseDownloader
 from file_manager import FileManager
 
 SHORTCODE_RE = re.compile(r"instagram\.com/(?:[^/?#]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)", re.IGNORECASE)
+IMAGE_CONTENT_TYPES = {'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic'}
+# Thumbnail URLs limited to a size, e.g. "stp=dst-jpg_e35_s480x480_tt6"
+SIZED_THUMBNAIL_RE = re.compile(r"[_=]s\d+x\d+")
+
+
+def best_image_url(node: dict) -> str | None:
+    """Return the URL of the largest image of a yt-dlp Instagram entry
+
+    yt-dlp exposes the pictures of a post as thumbnails; the ones without a size
+    limit in their URL are the full resolution image."""
+    thumbnails = [t for t in node.get('thumbnails') or [] if t.get('url')]
+    if not thumbnails:
+        return node.get('thumbnail')
+
+    def score(item):
+        index, thumbnail = item
+        area = (thumbnail.get('width') or 0) * (thumbnail.get('height') or 0)
+        return (not SIZED_THUMBNAIL_RE.search(thumbnail['url']), area, index)
+
+    return max(enumerate(thumbnails), key=score)[1]['url']
 
 
 class FailFastRateController(RateController):
@@ -87,13 +108,77 @@ class InstagramDownloader(BaseDownloader):
             self.download_with_yt_dlp()
 
     def download_with_yt_dlp(self):
-        """Download the post anonymously with yt-dlp (videos and reels)"""
+        """Download the post anonymously with yt-dlp
+
+        Videos and reels are downloaded like any other yt-dlp media; posts
+        containing pictures (photos, carousels) go through download_post_with_yt_dlp."""
         # Imported here to avoid importing yt-dlp when instaloader is enough
+        from yt_dlp.utils import DownloadError
         from youtube_downloader import YoutubeDownloader
         web_dl = YoutubeDownloader(self.url, self.output_path, format=self.format)
-        web_dl.download_video()
+        try:
+            web_dl.download_video()
+        except DownloadError as e:
+            if 'no video' not in str(e).lower():
+                raise
+            log(f"No video in {self.url}, downloading its pictures with yt-dlp.", "INFO")
+            self.download_post_with_yt_dlp()
+            return
         self.final_file_name = web_dl.final_file_name
         self.medias_list = web_dl.medias_list
+
+    def download_post_with_yt_dlp(self):
+        """Download every picture/video of a post (photo or carousel) with yt-dlp"""
+        from yt_dlp import YoutubeDL
+        from youtube_downloader import YoutubeDownloader, get_js_runtimes
+        shortcode = self.get_shortcode()
+        ydl_opts = {
+            'format': 'bestvideo+bestaudio/best',
+            'outtmpl': os.path.join(self.output_path, f'{shortcode}_%(playlist_index|1)s.%(ext)s'),
+            'ignore_no_formats_error': True,
+            'quiet': True,
+            'js_runtimes': get_js_runtimes(),
+        }
+        with YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(self.url, download=False)
+            if not info:
+                raise ValueError(f"Could not extract information from {self.url}")
+            nodes = [n for n in info.get('entries') or [] if n] if info.get('entries') is not None else [info]
+            for index, node in enumerate(nodes, start=1):
+                if node.get('formats'):
+                    node = ydl.process_ie_result(node, download=True)
+                    self.final_file_name = YoutubeDownloader.get_downloaded_path(ydl, node)
+                    extension = self.final_file_name.rsplit('.', 1)[1]
+                else:
+                    image_url = best_image_url(node)
+                    if not image_url:
+                        continue
+                    extension = self.save_image(image_url, f"{shortcode}_{index}", node.get('http_headers'))
+                self.convert_file(extension)
+                self.medias_list.append(self.final_file_name)
+
+        if not self.medias_list:
+            raise ValueError(f"No media found in Instagram post {shortcode}")
+        if len(self.medias_list) > 1:
+            file_manager = FileManager(self.medias_list, self.output_path, shortcode)
+            file_manager.make_archive()
+            self.final_file_name = file_manager.zip_final_filename
+        else:
+            self.final_file_name = self.medias_list[0]
+            self.medias_list = []
+
+    def save_image(self, image_url: str, file_name: str, headers: dict | None = None) -> str:
+        """Download an image from the Instagram CDN into final_file_name
+
+        :return: Extension of the saved image"""
+        response = requests.get(image_url, headers=headers or {}, timeout=60)
+        response.raise_for_status()
+        content_type = response.headers.get('Content-Type', '').split(';')[0].strip()
+        extension = IMAGE_CONTENT_TYPES.get(content_type, 'jpg')
+        self.generate_file_name(file_name, extension)
+        with open(self.final_file_name, 'wb') as file:
+            file.write(response.content)
+        return extension
 
     def download_video(self, post: Post):
         """Download the video from the instagram post
