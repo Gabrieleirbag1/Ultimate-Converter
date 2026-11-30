@@ -5,7 +5,6 @@ import pytest
 
 import app as app_module
 from tests.helpers import SRC_DIR
-from tests.helpers import known_bug
 
 TEMPLATES = sorted((SRC_DIR / "templates").glob("*.html"))
 STATIC_RE = re.compile(r"url_for\(\s*'static'\s*,\s*filename\s*=\s*'([^']+)'")
@@ -20,19 +19,17 @@ def _static_refs():
     return refs
 
 
-KNOWN_MISSING = {"images/og-image.png"}
-
-
-@pytest.mark.parametrize(
-    "template,ref", [r for r in _static_refs() if r[1] not in KNOWN_MISSING], ids=lambda v: str(v)
-)
+@pytest.mark.parametrize("template,ref", _static_refs(), ids=lambda v: str(v))
 def test_static_reference_exists(template, ref):
     assert (SRC_DIR / "static" / ref).is_file(), f"{template} -> {ref}"
 
 
-@known_bug("layout.html references static/images/og-image.png which does not exist")
-def test_og_image_exists():
-    assert (SRC_DIR / "static" / "images" / "og-image.png").is_file()
+def test_og_image_is_valid_social_card():
+    from PIL import Image
+
+    with Image.open(SRC_DIR / "static" / "images" / "og-image.png") as im:
+        assert im.format == "PNG"
+        assert im.size == (1200, 630)
 
 
 def test_templates_found():

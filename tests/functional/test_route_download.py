@@ -3,7 +3,6 @@ from datetime import timedelta
 
 import pytest
 
-from tests.helpers import known_bug
 
 EXPIRED_MSG = ("error", "The download link has expired or is invalid.")
 
@@ -75,12 +74,13 @@ class TestDownload:
         assert r.status_code == 302
         assert EXPIRED_MSG in flashes()
 
-    @known_bug("send_file on a file deleted from disk raises FileNotFoundError -> HTTP 500 (app.py:214)")
-    def test_file_deleted_from_disk_is_handled(self, client, make_media, make_token, isolated_fs):
+    def test_file_deleted_from_disk_is_handled(self, client, make_media, make_token, isolated_fs, flashes):
         media = make_media("gone.mp3")
         tok = make_token(media)
         (isolated_fs.output / "gone.mp3").unlink()
-        assert client.get(f"/download/{tok.token}/").status_code in (302, 404)
+        r = client.get(f"/download/{tok.token}/")
+        assert r.status_code == 302
+        assert EXPIRED_MSG in flashes()
 
     def test_token_reusable_until_expiry(self, client, make_media, make_token):
         tok = make_token(make_media("song.mp3", content=b"A"))

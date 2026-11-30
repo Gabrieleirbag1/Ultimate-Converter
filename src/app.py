@@ -45,8 +45,10 @@ def get_full_extension(filename: str) -> str | None:
     
     :return: The full extension of the file.
     :rtype: str | None"""
-    for ext in ALLOWED_EXTENSIONS:
-        if filename.lower().endswith(ext):
+    lower_name = filename.lower()
+    # Longest extensions first so 'm2ts' wins over 'ts' and 'tar.gz' over 'gz'
+    for ext in sorted(ALLOWED_EXTENSIONS, key=len, reverse=True):
+        if lower_name.endswith(f".{ext}"):
             return ext
     return None
 
@@ -210,8 +212,10 @@ def download(token: str) -> Response:
     download_token = DownloadToken.query.filter_by(token=token).first()
     if download_token and download_token.expires_at > datetime.now():
         media = Media.query.filter_by(filename=download_token.filename).first()
-        if media:
+        if media and os.path.isfile(media.filepath):
             return send_file(media.filepath, as_attachment=True)
+        if media:
+            log(f"File {media.filepath} referenced by token {token} is missing on disk.", "ERROR")
     flash('The download link has expired or is invalid.', "error")
     return redirect(url_for('home'))
 
@@ -290,7 +294,9 @@ def web() -> Response:
                     log(f"Renamed file: {original_filename} → {safe_filename}", "INFO")
                 except OSError as e:
                     log(f"Error renaming file: {str(e)}", "ERROR")
-                    filepath = original_path
+                    remove_uploaded_file(original_path)
+                    flash('An error occurred while saving the downloaded file. Please try again.', "error")
+                    return redirect(url_for('web'))
             else:
                 filepath = web.filename
                 

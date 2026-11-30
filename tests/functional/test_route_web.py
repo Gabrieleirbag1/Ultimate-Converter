@@ -4,7 +4,6 @@ import re
 import pytest
 
 import app as app_module
-from tests.helpers import known_bug
 from models import DownloadToken, Media
 
 TOKEN_RE = re.compile(r"/download_page/([0-9a-f-]{36})/$")
@@ -96,15 +95,16 @@ def test_surrogate_filename_is_renamed(client, fake_web, isolated_fs):
     assert Media.query.one().filename == "bad_.mp4"
 
 
-@known_bug("when os.rename fails, the un-sanitized path (with surrogates) is stored in Media.filepath -> UnicodeEncodeError / HTTP 500 (app.py:292-311)")
-def test_rename_failure_keeps_original_path(client, fake_web, isolated_fs, mocker, logs):
+def test_rename_failure_flashes_and_cleans_up(client, fake_web, isolated_fs, mocker, logs):
     bad = str(isolated_fs.output).encode() + b"/bad\xff.mp4"
     fake_web["filename"] = bad.decode("utf-8", "surrogateescape")
     mocker.patch.object(app_module.os, "rename", side_effect=OSError("read-only"))
     r = _post(client)
     assert r.status_code == 302
+    assert r.headers["Location"].endswith("/web/")
     assert any("Error renaming file" in line for line in logs())
-    assert Media.query.one().filename == "bad_.mp4"
+    assert Media.query.count() == 0
+    assert list(isolated_fs.output.iterdir()) == [], "unsaved download must be removed"
 
 
 def test_get_does_not_download(client, fake_web):

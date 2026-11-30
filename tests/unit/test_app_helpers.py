@@ -8,7 +8,7 @@ import pytest
 import app as app_module
 from exception import DbError
 from models import DownloadToken, Media
-from tests.helpers import has_log, known_bug
+from tests.helpers import has_log
 from utils import ARCHIVE, AUDIO, IMAGE, VECTOR, VIDEO, AUTOTRACE_VECTOR
 
 
@@ -69,17 +69,14 @@ def test_get_full_extension_unknown(filename):
     assert app_module.get_full_extension(filename) is None
 
 
-@known_bug("get_full_extension iterates ALLOWED_EXTENSIONS with endswith: 'ts' matches before 'm2ts' (app.py:48)")
 def test_get_full_extension_m2ts():
     assert app_module.get_full_extension("clip.m2ts") == "m2ts"
 
 
-@known_bug("get_full_extension: 'ac3' matches before 'eac3' (app.py:48)")
 def test_get_full_extension_eac3():
     assert app_module.get_full_extension("track.eac3") == "eac3"
 
 
-@known_bug("get_full_extension does not require a dot: 'fichiermp3' is accepted as mp3 (app.py:48)")
 def test_get_full_extension_requires_a_dot():
     assert app_module.get_full_extension("fichiermp3") is None
 
