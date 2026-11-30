@@ -1,0 +1,44 @@
+# Tooling configuration only (the application is not packaged).
+
+[tool.pytest.ini_options]
+# Only collect our own tests: never the vendored docker-spotdl/tests suite.
+testpaths = ["tests"]
+# Application modules use flat imports (`from db import db`).
+pythonpath = ["src"]
+addopts = "-ra --strict-markers --timeout=120"
+xfail_strict = true
+markers = [
+    "unit: isolated tests, every external dependency mocked",
+    "functional: HTTP-level tests through the Flask test client",
+    "integration: real ffmpeg / 7z conversions (no network, no docker)",
+    "network: needs Internet access (excluded from PR CI)",
+    "docker: needs the autotrace / inkscape / spotdl images (excluded from PR CI)",
+    "known_bug: documents an existing bug with a strict xfail",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+]
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+omit = ["src/app.wsgi"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+fail_under = 95
+exclude_also = [
+    "if __name__ == .__main__.:",
+]
+
+[tool.coverage.html]
+directory = "htmlcov"
+
+[tool.ruff]
+target-version = "py312"
+extend-exclude = ["docker-spotdl", "docker-inkscape", "docker-autotrace"]
+
+[tool.ruff.lint]
+# Blocking errors only: syntax errors and undefined names.
+select = ["E9", "F63", "F7", "F82"]
