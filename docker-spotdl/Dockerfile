@@ -4,6 +4,7 @@ RUN apt update -qq
 
 RUN apt install ffmpeg -y
 
-RUN pip install spotdl==4.5.2
+# deno: JavaScript runtime required by yt-dlp for YouTube downloads (on the PATH via pip)
+RUN pip install spotdl==4.5.2 deno==2.9.8
 
 ENTRYPOINT ["spotdl"]

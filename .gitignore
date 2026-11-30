@@ -164,3 +164,6 @@ uploads/
 output/
 spotdl-errors/
 secrets/
+
+# Container logs (server_ultimate_converter.sh)
+logs/

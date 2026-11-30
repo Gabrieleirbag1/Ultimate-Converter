@@ -25,6 +25,7 @@ Flask-Reuploaded==1.4.0
 Flask-SQLAlchemy==3.1.1
 future==1.0.0
 greenlet==3.1.1
+gunicorn==23.0.0
 h11==0.14.0
 idna==3.10
 ImageIO==2.37.3

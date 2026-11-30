@@ -24,6 +24,21 @@ python3 src/app.py
 ```
 Access the web interface at `http://localhost:8084` and follow the instructions to convert your media files or download from supported websites.
 
+## Deployment (Docker behind Apache)
+The app runs in the `ultimate-converter` container (Gunicorn on `127.0.0.1:8084`), Apache only proxies to it:
+a code change needs a container rebuild, not an Apache restart.
+```bash
+./install.sh                          # once: autotrace, inkscape and spotdl images
+./src/inkscape.sh                     # once: inkscape container (restarts by itself)
+./server_ultimate_converter.sh -b     # build the image and (re)start the container, after every change
+./server_ultimate_converter.sh        # start | -it interactive | -s stop | -r restart
+```
+Logs: `logs/YYYY-MM-DD.log`. Database, uploads, output and secrets stay on the host (`src/`), mounted as volumes.
+The container uses the host Docker socket to run spotdl, autotrace and inkscape.
+
+Apache: copy `deploy/apache-ultimate-converter*.conf` to `/etc/apache2/sites-available/` (modules `proxy proxy_http headers`).
+Start on boot with `sudo crontab -e`: `@reboot <path/to/this/repo>/server_ultimate_converter.sh`.
+
 ## Tests
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt

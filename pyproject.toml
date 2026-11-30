@@ -22,7 +22,7 @@ filterwarnings = [
 [tool.coverage.run]
 source = ["src"]
 branch = true
-omit = ["src/app.wsgi"]
+omit = ["src/app.wsgi", "src/wsgi.py"]
 
 [tool.coverage.report]
 show_missing = true

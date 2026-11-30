@@ -1,0 +1,28 @@
+# Not part of the image
+
+# Secrets: mounted read-only at run time by server_ultimate_converter.sh, never baked into the image.
+src/secrets
+
+# Data: mounted as volumes by server_ultimate_converter.sh.
+src/instance
+src/uploads
+src/output
+logs
+
+# Separate images (built by install.sh) and development files
+docker-autotrace
+docker-inkscape
+docker-spotdl
+.git
+.github
+.claude
+.vscode
+.venv
+venv
+tests
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.coverage
+htmlcov
+reports
