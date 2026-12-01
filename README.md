@@ -22,7 +22,7 @@ To use Ultimate-Converter, you can run the following command:
 ```bash
 python3 src/app.py
 ```
-Access the web interface at `http://localhost:8084` and follow the instructions to convert your media files or download from supported websites.
+Access the web interface at `http://localhost:8085` (`PORT=xxxx` to change it; 8084 is used by the production container) and follow the instructions to convert your media files or download from supported websites.
 
 ## Deployment (Docker behind Apache)
 The app runs in the `ultimate-converter` container (Gunicorn on `127.0.0.1:8084`), Apache only proxies to it:
