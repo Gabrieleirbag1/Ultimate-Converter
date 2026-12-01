@@ -34,6 +34,7 @@
         {% block scripts %}{% endblock %}
     </head>
     <body>
+        <div class="screen">
         <header class="header-main">
             <a class="brand" href="{{ url_for('home') }}" aria-label="Ultimate Converter home">
                 <img src="{{ url_for('static', filename='images/ultimate-converter-icon.png') }}" alt="" width="44" height="44"/>
@@ -77,6 +78,7 @@
 
             {% block content %} {% endblock %}
         </main>
+        </div>
 
         <footer class="footer-main">
             <nav class="social-links" aria-label="Social links">

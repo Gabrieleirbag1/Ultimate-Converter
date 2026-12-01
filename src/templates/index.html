@@ -6,6 +6,19 @@
 
 {% block content %}
     <section class="page home">
+        <svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+            <symbol id="i-video" viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></symbol>
+            <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+            <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></symbol>
+            <symbol id="i-vector" viewBox="0 0 24 24"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></symbol>
+            <symbol id="i-archive" viewBox="0 0 24 24"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></symbol>
+            <symbol id="i-package" viewBox="0 0 24 24"><line x1="16.5" y1="9.4" x2="7.5" y2="4.21"/><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></symbol>
+            <symbol id="i-convert" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></symbol>
+            <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+            <symbol id="i-arrow" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></symbol>
+            <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+        </svg>
+
         <div class="card hero">
             <div class="hero-text">
                 <h1>Ultimate <span class="accent">Converter</span></h1>
@@ -15,32 +28,40 @@
             <div class="playground" aria-label="Examples of what Ultimate Converter does">
                 <div class="machine" id="machine">
                     <div class="tile tile-in" id="demo-in">
-                        <span class="tile-emoji" aria-hidden="true">🎬</span>
+                        <svg class="icon tile-icon" aria-hidden="true"><use href="#i-video"></use></svg>
                         <span class="tile-name">holiday.mov</span>
                     </div>
                     <div class="gear" aria-hidden="true">
                         <svg viewBox="0 -960 960 960"><path d="m370-80-16-128q-13-5-24.5-12T307-235l-119 50L78-375l103-78q-1-7-1-13.5v-27q0-6.5 1-13.5L78-585l110-190 119 50q11-8 23-15t24-12l16-128h220l16 128q13 5 24.5 12t22.5 15l119-50 110 190-103 78q1 7 1 13.5v27q0 6.5-2 13.5l103 78-110 190-118-50q-11 8-23 15t-24 12L590-80H370Zm112-260q58 0 99-41t41-99q0-58-41-99t-99-41q-59 0-99.5 41T342-480q0 58 40.5 99t99.5 41Z"/></svg>
                     </div>
                     <div class="tile tile-out" id="demo-out">
-                        <span class="tile-emoji" aria-hidden="true">🎬</span>
+                        <svg class="icon tile-icon" aria-hidden="true"><use href="#i-video"></use></svg>
                         <span class="tile-name">holiday.mp4</span>
                     </div>
                 </div>
                 <p class="demo-caption" id="demo-caption" aria-live="polite">That video your phone recorded? Now it plays everywhere.</p>
 
                 <div class="chips" role="group" aria-label="Pick an example">
-                    <button type="button" class="chip active" data-demo="0">🎬 Video</button>
-                    <button type="button" class="chip" data-demo="1">🎵 Music</button>
-                    <button type="button" class="chip" data-demo="2">🖼️ Image</button>
-                    <button type="button" class="chip" data-demo="3">✏️ Logo</button>
-                    <button type="button" class="chip" data-demo="4">📦 Archive</button>
-                    <button type="button" class="chip" data-demo="5">🔗 Link</button>
+                    <button type="button" class="chip active" data-demo="0"><svg class="icon" aria-hidden="true"><use href="#i-video"></use></svg>Video</button>
+                    <button type="button" class="chip" data-demo="1"><svg class="icon" aria-hidden="true"><use href="#i-music"></use></svg>Music</button>
+                    <button type="button" class="chip" data-demo="2"><svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg>Image</button>
+                    <button type="button" class="chip" data-demo="3"><svg class="icon" aria-hidden="true"><use href="#i-vector"></use></svg>Logo</button>
+                    <button type="button" class="chip" data-demo="4"><svg class="icon" aria-hidden="true"><use href="#i-archive"></use></svg>Archive</button>
+                    <button type="button" class="chip" data-demo="5"><svg class="icon" aria-hidden="true"><use href="#i-link"></use></svg>Link</button>
                 </div>
             </div>
 
             <div class="hero-actions">
-                <a class="btn" href="{{ url_for('convert') }}">Convert a file</a>
-                <a class="btn btn-secondary" href="{{ url_for('web') }}">Download from the web</a>
+                <a class="btn btn-secondary btn-action" href="{{ url_for('convert') }}">
+                    <svg class="icon" aria-hidden="true"><use href="#i-convert"></use></svg>
+                    <span>Convert a file</span>
+                    <svg class="icon btn-arrow" aria-hidden="true"><use href="#i-arrow"></use></svg>
+                </a>
+                <a class="btn btn-secondary btn-action" href="{{ url_for('web') }}">
+                    <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>
+                    <span>Download from the web</span>
+                    <svg class="icon btn-arrow" aria-hidden="true"><use href="#i-arrow"></use></svg>
+                </a>
             </div>
         </div>
     </section>

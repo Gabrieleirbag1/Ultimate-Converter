@@ -37,15 +37,6 @@
     height: 24px;
   }
 
-  .footer-main {
-    gap: 4px 16px;
-    font-size: 0.8rem;
-  }
-
-  .footer-main p {
-    display: none;
-  }
-
   .hero-actions,
   .hero-actions .btn {
     width: 100%;
@@ -81,22 +72,11 @@
 @media (max-height: 720px) {
   :root {
     --header-h: 52px;
-    --footer-h: 40px;
   }
 
   .brand img {
     width: 34px;
     height: 34px;
-  }
-
-  .footer-main {
-    padding-top: 4px;
-    padding-bottom: max(4px, env(safe-area-inset-bottom));
-  }
-
-  .footer-main p,
-  .footer-links {
-    display: none;
   }
 
   .drop_box,
@@ -132,7 +112,7 @@
     padding: 6px 10px;
   }
 
-  .tile-emoji {
+  .tile-icon {
     display: none;
   }
 }
@@ -170,7 +150,7 @@
   }
 
   .hero-actions .btn {
-    min-height: 38px;
+    min-height: 40px;
     padding: 6px 14px;
     font-size: 0.95rem;
   }

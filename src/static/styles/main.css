@@ -19,7 +19,6 @@
   --shadow-soft: 0 2px 8px rgba(31, 35, 48, 0.08);
 
   --header-h: 64px;
-  --footer-h: 52px;
   --gutter: clamp(12px, 3vw, 32px);
 }
 
@@ -42,13 +41,6 @@ body {
   color: var(--text);
   line-height: 1.5;
 
-  /* The whole site always fits in one screen: header, page, footer */
-  min-height: 100vh;
-  min-height: 100dvh;
-  height: 100vh;
-  height: 100dvh;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
 
   /* Original hexagon pattern of the site */
   --s: 144px;
@@ -162,10 +154,16 @@ a {
 
 /* ############################# MAIN / PAGE ############################# */
 
+/* Header + page fill exactly one screen; the footer comes below it */
+.screen {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  grid-template-columns: minmax(0, 1fr);
+}
+
 main {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
 }
@@ -241,38 +239,42 @@ main {
 /* ############################# FOOTER ############################# */
 
 .footer-main {
+  background-color: var(--footer);
+  color: #fff;
+  text-align: center;
+  padding: 1rem;
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
   display: flex;
   justify-content: center;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 24px;
-  min-height: var(--footer-h);
-  padding: 8px var(--gutter);
-  padding-bottom: max(8px, env(safe-area-inset-bottom));
-  background-color: var(--footer);
-  color: #fff;
-  font-size: 0.875rem;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.footer-main nav {
+  margin-top: 20px;
 }
 
 .social-links {
   display: flex;
-  gap: 14px;
+  justify-content: center;
+  flex-wrap: wrap;
 }
 
 .social-links a {
   display: flex;
-  opacity: 0.85;
+  margin: 0 10px;
   transition: opacity 0.2s, transform 0.2s;
 }
 
 .social-links a:hover {
-  opacity: 1;
+  opacity: 0.8;
   transform: translateY(-2px);
 }
 
 .social-links svg {
-  width: 22px;
-  height: 22px;
+  height: 32px;
+  width: 32px;
   fill: #fff;
 }
 
@@ -282,16 +284,12 @@ main {
 }
 
 .footer-links a {
-  color: #fff;
   text-decoration: none;
+  color: #fff;
 }
 
 .footer-links a:hover {
   text-decoration: underline;
-}
-
-.footer-main p {
-  opacity: 0.75;
 }
 
 /* ############################# HOME ############################# */
@@ -355,9 +353,22 @@ main {
   transition: transform 0.35s, opacity 0.35s;
 }
 
-.tile-emoji {
-  font-size: clamp(1.6rem, 4.5vh, 2.4rem);
-  line-height: 1;
+.icon {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tile-icon {
+  width: clamp(28px, 5vh, 40px);
+  height: clamp(28px, 5vh, 40px);
+}
+
+.tile-in .tile-icon {
+  color: var(--muted);
 }
 
 .tile-name {
@@ -375,6 +386,8 @@ main {
 }
 
 .gear {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -396,8 +409,8 @@ main {
 }
 
 .machine.processing .tile-in {
-  transform: translateX(25%) scale(0.9);
-  opacity: 0.5;
+  transform: scale(0.94);
+  opacity: 0.6;
 }
 
 .machine.processing .tile-out {
@@ -433,6 +446,9 @@ main {
 }
 
 .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 6px 14px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -440,6 +456,11 @@ main {
   font-size: 0.9rem;
   cursor: pointer;
   transition: background-color 0.2s, border-color 0.2s, color 0.2s;
+}
+
+.chip .icon {
+  width: 16px;
+  height: 16px;
 }
 
 .chip:hover {
@@ -456,7 +477,41 @@ main {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 12px;
+  gap: 14px;
+}
+
+/* Main calls to action: obviously clickable */
+.btn-action {
+  min-height: 52px;
+  padding: 10px 20px;
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(0, 90, 240, 0.18);
+  font-weight: 600;
+}
+
+.btn-action .icon {
+  width: 22px;
+  height: 22px;
+  fill: none;
+}
+
+.btn-action .btn-arrow {
+  width: 18px;
+  height: 18px;
+  transition: transform 0.2s;
+}
+
+.btn-action:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(0, 90, 240, 0.3);
+}
+
+.btn-action:hover .btn-arrow {
+  transform: translateX(4px);
+}
+
+.btn-action:active {
+  transform: translateY(0);
 }
 
 /* ############################# CONVERT / WEB ############################# */
