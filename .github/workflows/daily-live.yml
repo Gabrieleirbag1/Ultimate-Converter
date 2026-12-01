@@ -48,6 +48,7 @@ jobs:
         run: pip install -r requirements.txt -r requirements-dev.txt pytest-rerunfailures
 
       - name: Run live tests
+        id: live
         run: >-
           pytest tests/live
           -m "network and not docker"
@@ -55,22 +56,85 @@ jobs:
           --junitxml=reports/junit.xml
           -o junit_family=xunit2
 
+      # When something breaks, check whether the latest yt-dlp already fixes it:
+      # re-run only the failed tests (--lf) after upgrading yt-dlp.
+      - name: Retry failed tests with latest yt-dlp
+        id: latest
+        if: failure() && steps.live.outcome == 'failure'
+        continue-on-error: true
+        run: |
+          pip install -U yt-dlp yt-dlp-ejs
+          echo "version=$(python -m yt_dlp --version)" >> "$GITHUB_OUTPUT"
+          pytest tests/live --lf \
+            -m "network and not docker" \
+            --reruns 1 --reruns-delay 30 \
+            --junitxml=reports/junit-latest.xml \
+            -o junit_family=xunit2
+
       - name: Collect failures
         if: always()
-        id: failures
+        env:
+          LATEST_OUTCOME: ${{ steps.latest.outcome }}
+          LATEST_VERSION: ${{ steps.latest.outputs.version }}
         run: |
           python - <<'PY' > failures.md
           import os
+          import re
           import xml.etree.ElementTree as ET
 
-          if not os.path.exists("reports/junit.xml"):
+
+          def failed(report):
+              """Failed / errored tests of a junit report, or None if the report is missing."""
+              if not os.path.exists(report):
+                  return None
+              out = []
+              for tc in ET.parse(report).getroot().iter("testcase"):
+                  bad = tc.find("failure")
+                  if bad is None:
+                      bad = tc.find("error")
+                  if bad is not None:
+                      msg = (bad.get("message") or "").splitlines()[0][:200] if bad.get("message") else ""
+                      out.append((f"{tc.get('classname')}::{tc.get('name')}", msg))
+              return out
+
+
+          pinned = re.search(r"^yt-dlp==(\S+)", open("requirements.txt").read(), re.M)
+          pinned = pinned.group(1) if pinned else "?"
+
+          first = failed("reports/junit.xml")
+          if first is None:
               print("- pytest did not produce a report (setup failure?)")
               raise SystemExit
-          for tc in ET.parse("reports/junit.xml").getroot().iter("testcase"):
-              bad = tc.find("failure") if tc.find("failure") is not None else tc.find("error")
-              if bad is not None:
-                  msg = (bad.get("message") or "").splitlines()[0][:200] if bad.get("message") else ""
-                  print(f"- `{tc.get('classname')}::{tc.get('name')}` — {msg}")
+          if not first:
+              print("All live tests passed.")
+              raise SystemExit
+
+          print(f"### Failing tests (pinned yt-dlp {pinned})\n")
+          for name, msg in first:
+              print(f"- `{name}` — {msg}")
+
+          outcome = os.environ.get("LATEST_OUTCOME", "")
+          latest = os.environ.get("LATEST_VERSION") or "?"
+          print(f"\n### Retry with latest yt-dlp ({latest})\n")
+          still = failed("reports/junit-latest.xml")
+          if outcome == "success":
+              if latest == pinned:
+                  print(f"Passed on retry with the same version: probably a transient failure (rate limit, network).")
+              else:
+                  print(f"**All failing tests pass with yt-dlp {latest}** → bump `yt-dlp=={latest}` "
+                        "(and `yt-dlp-ejs`) in `requirements.txt`.")
+          elif still is None:
+              print("Retry could not run (install or setup error), see the run logs.")
+          else:
+              fixed = {n for n, _ in first} - {n for n, _ in still}
+              if fixed:
+                  print("Fixed by the upgrade:\n")
+                  for n in sorted(fixed):
+                      print(f"- `{n}`")
+                  print()
+              print("**Still failing with the latest yt-dlp** (needs a code fix or the test URL is gone):\n")
+              for name, msg in still:
+                  print(f"- `{name}` — {msg}")
           PY
           cat failures.md >> "$GITHUB_STEP_SUMMARY"
 
