@@ -397,4 +397,5 @@ def main():
 
 if __name__ == '__main__':
     main()
-    app.run(port=8084, debug=True)
+    # 8084 is used by the production container: the development server defaults to 8085
+    app.run(port=int(os.environ.get('PORT', 8085)), debug=True)

@@ -1,13 +1,16 @@
 .modal {
-    font-family: 'Open Sans', Helvetica, sans-serif;
+    font-family: "Poppins", system-ui, sans-serif;
+    z-index: 10;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     color: #415868;
     position: fixed; /* Change to fixed to center relative to the viewport */
     top: 50%;
     left: 50%;
-    width: 280px;
-    height: 210px;
+    width: min(320px, calc(100vw - 32px));
+    min-height: 210px;
+    max-height: calc(100dvh - 32px);
+    padding-bottom: 56px;
     background: #fff;
     border-radius: 8px;
     box-shadow: 4px 8px 12px 0 rgba(0, 0, 0, 0.4);
@@ -33,10 +36,11 @@
   }
   .modal p {
     font-size: 14px;
-    font-weight: 300;
+    font-weight: 400;
     line-height: 19px;
     margin: 0;
-    padding: 0 30px;
+    padding: 0 24px;
+    overflow-wrap: anywhere;
   }
   .modal .button {
     position: absolute;

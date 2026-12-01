@@ -1,96 +1,80 @@
 {% extends "layout.html" %}
 
-{% block scripts %} 
+{% block scripts %}
     <script src="/static/scripts/utils.js"></script>
-    <script src="/static/scripts/web.js?v=1.1"></script>
+    <script src="/static/scripts/web.js?v=1.2"></script>
     <script src="/static/scripts/progress.js"></script>
-    <script src="/static/scripts/fixing-size.js"></script>
 {% endblock %}
 
 {% block content %}
-<section>
-    <div class="upload-div">
-        <div class="container">
-            <div id="fixed-card" class="card">
-                <h3>Download medias from web</h3>
+    <section class="page">
+        <div class="card tool-card">
+            <h2 class="tool-title">Download from the web</h2>
+            <form class="download-form" data-progress action="{{ url_for('web') }}" method="post" enctype="multipart/form-data">
                 <div class="web-box">
-                    <form class="download-form" data-progress action="{{ url_for('web') }}" method="post" enctype="multipart/form-data">
-                        
-                        <div id="web-div" class="web-div fixed-sub-div">
-                            <div class="file-preview-header">
-                                <header>
-                                    <h4>Enter url here</h4>
-                                </header>
-                            </div>
-                            <div class="download-p-div">
-                            <p class="download-p">Websites Supported: Youtube, Twitter, Instagram, Spotify, TikTok, Reddit</p>
-                            </div>
-                            <input type="text" name="url" id="url" placeholder="Enter URL">   
+                    <div id="web-div" class="web-div step">
+                        <svg class="step-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" aria-hidden="true"><path d="M440-280H280q-83 0-141.5-58.5T80-480q0-83 58.5-141.5T280-680h160v80H280q-50 0-85 35t-35 85q0 50 35 85t85 35h160v80ZM320-440v-80h320v80H320Zm200 160v-80h160q50 0 85-35t35-85q0-50-35-85t-85-35H520v-80h160q83 0 141.5 58.5T880-480q0 83-58.5 141.5T680-280H520Z"/></svg>
+                        <h4>Paste a link</h4>
+                        <p class="hint">YouTube, TikTok, X (Twitter), Instagram, Spotify, Reddit</p>
+                        <div class="url-row">
+                            <input type="text" name="url" id="url" placeholder="https://…" inputmode="url" autocomplete="off">
                             <button type="button" class="btn" onclick="handleFileUpload()" data-modal="true">Confirm</button>
-                        </div>   
+                        </div>
+                    </div>
 
-                        <div id="file-preview" class="file-preview-div fixed-sub-div">
-                            <div class="file-preview-header">
-                                <header>
-                                    <h4 id="h4-filename"></h4>
-                                </header>
+                    <div id="file-preview" class="file-preview-div step">
+                        <h4 id="h4-filename"></h4>
+                        <div class="select-div">
+                            <div class="choose-div">
+                                <label for="file-type">Media type</label>
+                                <select id="file-type" name="file-type" onchange="updateFormats()">
+                                <!-- Options will be populated by JavaScript -->
+                                </select>
                             </div>
-                            <div class="select-div">
-                                <div class="choose-div">
-                                    <label for="file-type">Choose media type:</label>
-                                    <select id="file-type" name="file-type" onchange="updateFormats()">
-                                    <!-- Options will be populated by JavaScript -->
-                                    </select>
-                                </div>
-                            
-                                <div class="choose-div">
-                                    <label for="file-format">Choose file format:</label>
-                                    <select id="file-format" name="file-format">
-                                    <!-- Options will be populated by JavaScript -->
-                                    </select>
-                                </div>
-
-                                <div class="choose-div" id="resolution-div" style="display: none;">
-                                    <label for="resolution">Choose Video Resolution:</label>
-                                    <select id="resolution" name="resolution">
-                                        <option value="best">Best (Default)</option>
-                                        <option value="2160">2160p (4K)</option>
-                                        <option value="1440">1440p</option>
-                                        <option value="1080">1080p</option>
-                                        <option value="720">720p</option>
-                                        <option value="480">480p</option>
-                                        <option value="360">360p</option>
-                                    </select>
-                                </div>
-
-                                <div class="choose-div" id="codec-div" style="display: none;">
-                                    <label for="codec">Choose Video Codec:</label>
-                                    <select id="codec" name="codec">
-                                        <option value="best">Best (Default)</option>
-                                        <option value="avc">H.264 (AVC)</option>
-                                        <option value="vp9">VP9</option>
-                                        <option value="av01">AV1</option>
-                                    </select>
-                                </div>
+                            <div class="choose-div">
+                                <label for="file-format">Format</label>
+                                <select id="file-format" name="file-format">
+                                <!-- Options will be populated by JavaScript -->
+                                </select>
                             </div>
-                            <div class="submit-div">
-                                <button id="submit-button" class="btn" type="submit">Process</button>
-                                <div id="progress" class="progress" hidden>
-                                    <div class="progress-label">
-                                        <span id="progress-stage"></span>
-                                        <span id="progress-percent"></span>
-                                    </div>
-                                    <div id="progress-track" class="progress-track" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100">
-                                        <div id="progress-fill" class="progress-fill"></div>
-                                    </div>
-                                    <p id="progress-detail" class="progress-detail" aria-live="polite"></p>
-                                </div>
+                            <div class="choose-div" id="resolution-div" style="display: none;">
+                                <label for="resolution">Resolution</label>
+                                <select id="resolution" name="resolution">
+                                    <option value="best">Best</option>
+                                    <option value="2160">2160p (4K)</option>
+                                    <option value="1440">1440p</option>
+                                    <option value="1080">1080p</option>
+                                    <option value="720">720p</option>
+                                    <option value="480">480p</option>
+                                    <option value="360">360p</option>
+                                </select>
+                            </div>
+                            <div class="choose-div" id="codec-div" style="display: none;">
+                                <label for="codec">Codec</label>
+                                <select id="codec" name="codec">
+                                    <option value="best">Best</option>
+                                    <option value="avc">H.264 (AVC)</option>
+                                    <option value="vp9">VP9</option>
+                                    <option value="av01">AV1</option>
+                                </select>
                             </div>
                         </div>
-                    </form>    
-                </div> 
-            </div>
+                        <div class="submit-div">
+                            <button id="submit-button" class="btn" type="submit">Download</button>
+                            <div id="progress" class="progress" hidden>
+                                <div class="progress-label">
+                                    <span id="progress-stage"></span>
+                                    <span id="progress-percent"></span>
+                                </div>
+                                <div id="progress-track" class="progress-track" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100">
+                                    <div id="progress-fill" class="progress-fill"></div>
+                                </div>
+                                <p id="progress-detail" class="progress-detail" aria-live="polite"></p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </form>
         </div>
-    </div>
-</section>
+    </section>
 {% endblock %}

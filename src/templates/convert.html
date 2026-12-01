@@ -1,75 +1,57 @@
 {% extends "layout.html" %}
 
-{% block styles %}
-{% endblock %}
-
-{% block scripts %} 
+{% block scripts %}
     <script src="/static/scripts/utils.js"></script>
     <script src="/static/scripts/convert.js"></script>
     <script src="/static/scripts/progress.js"></script>
-    <script src="/static/scripts/fixing-size.js"></script>
 {% endblock %}
 
 {% block content %}
-    <section>
-        <div class="upload-div">
-            <div class="container">
-                <div id="fixed-card" class="card">
-                    <h3>Convert files from your device</h3>
-                    <div id="drop-box" class="drop_box">
-                        <form class="upload-form" data-progress action="{{ url_for('convert') }}" method="post" enctype="multipart/form-data">
+    <section class="page">
+        <div class="card tool-card">
+            <h2 class="tool-title">Convert a file</h2>
+            <form class="upload-form" data-progress action="{{ url_for('convert') }}" method="post" enctype="multipart/form-data">
+                <div id="drop-box" class="drop_box">
+                    <div id="drop-area" class="drop-file-div step">
+                        <svg class="step-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" aria-hidden="true"><path d="M440-320v-326L336-542l-56-58 200-200 200 200-56 58-104-104v326h-80ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"/></svg>
+                        <h4>Drop a file here</h4>
+                        <p class="hint">Image, audio, video, vector or archive (up to 1 GB)</p>
+                        <input type="file" name="file" id="file-input" onchange="handleFileUpload()">
+                        <button type="button" class="btn" id="btn-choose-file">Choose a file</button>
+                    </div>
 
-                            <div id="drop-area" class="drop-file-div fixed-sub-div">
-                                <div class="file-preview-header">
-                                    <header>
-                                        <h4>Select File here</h4>
-                                    </header>
-                                </div>
-                                <p class="drop-box-p">Medias Supported: Image, Audio, Video, Vector, Archive</p>
-                                <input type="file" name="file" id="file-input" onchange="handleFileUpload()" style="display:none;">
-                                <button type="button" class="btn" id="btn-choose-file">Choose File</button>
+                    <div id="file-preview" class="file-preview-div step">
+                        <h4 id="h4-filename"></h4>
+                        <div class="select-div">
+                            <div class="choose-div">
+                                <label for="file-type">Media type</label>
+                                <select id="file-type" name="file-type" onchange="updateFormats()">
+                                <!-- Options will be populated by JavaScript -->
+                                </select>
                             </div>
-                            
-                            <div id="file-preview" class="file-preview-div fixed-sub-div">
-                                <div class="file-preview-header">
-                                    <header>
-                                        <h4 id="h4-filename"></h4>
-                                    </header>
-                                </div>
-                                <div class="select-div">
-                                    <div class="choose-div">
-                                        <label for="file-type">Choose media type:</label>
-                                        <select id="file-type" name="file-type" onchange="updateFormats()">
-                                        <!-- Options will be populated by JavaScript -->
-                                        </select>
-                                    </div>
-                                
-                                    <div class="choose-div">
-                                        <label for="file-format">Choose file format:</label>
-                                        <select id="file-format" name="file-format">
-                                        <!-- Options will be populated by JavaScript -->
-                                        </select>
-                                    </div>
-                                </div>
-                                <div class="submit-div">
-                                    <button id="submit-button" class="btn" type="submit">Convert</button>
-                                    <div id="progress" class="progress" hidden>
-                                        <div class="progress-label">
-                                            <span id="progress-stage"></span>
-                                            <span id="progress-percent"></span>
-                                        </div>
-                                        <div id="progress-track" class="progress-track" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100">
-                                            <div id="progress-fill" class="progress-fill"></div>
-                                        </div>
-                                        <p id="progress-detail" class="progress-detail" aria-live="polite"></p>
-                                    </div>
-                                </div>
+                            <div class="choose-div">
+                                <label for="file-format">Convert to</label>
+                                <select id="file-format" name="file-format">
+                                <!-- Options will be populated by JavaScript -->
+                                </select>
                             </div>
-                            
-                        </form>
-                     </div>
+                        </div>
+                        <div class="submit-div">
+                            <button id="submit-button" class="btn" type="submit">Convert</button>
+                            <div id="progress" class="progress" hidden>
+                                <div class="progress-label">
+                                    <span id="progress-stage"></span>
+                                    <span id="progress-percent"></span>
+                                </div>
+                                <div id="progress-track" class="progress-track" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100">
+                                    <div id="progress-fill" class="progress-fill"></div>
+                                </div>
+                                <p id="progress-detail" class="progress-detail" aria-live="polite"></p>
+                            </div>
+                        </div>
+                    </div>
                 </div>
-            </div>
+            </form>
         </div>
     </section>
 {% endblock %}
