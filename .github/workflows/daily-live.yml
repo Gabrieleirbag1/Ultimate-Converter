@@ -1,0 +1,100 @@
+name: Daily live check
+
+# Runs the live download tests (real YouTube / TikTok / X / Instagram) once a day
+# to detect when a site changes and a downloader stops working.
+# On failure: opens (or comments on) a "live-check" issue -> GitHub notifies you.
+# On success: closes that issue automatically.
+
+on:
+  schedule:
+    - cron: "0 6 * * *" # every day at 06:00 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  PYTHON_VERSION: "3.12"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  FORCE_COLOR: "1"
+
+jobs:
+  live:
+    name: Live downloads
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install system tools (ffmpeg, 7z)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg p7zip-full
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt pytest-rerunfailures
+
+      - name: Run live tests
+        run: >-
+          pytest tests/live
+          -m "network and not docker"
+          --reruns 2 --reruns-delay 30
+          --junitxml=reports/junit.xml
+          -o junit_family=xunit2
+
+      - name: Collect failures
+        if: always()
+        id: failures
+        run: |
+          python - <<'PY' > failures.md
+          import os
+          import xml.etree.ElementTree as ET
+
+          if not os.path.exists("reports/junit.xml"):
+              print("- pytest did not produce a report (setup failure?)")
+              raise SystemExit
+          for tc in ET.parse("reports/junit.xml").getroot().iter("testcase"):
+              bad = tc.find("failure") if tc.find("failure") is not None else tc.find("error")
+              if bad is not None:
+                  msg = (bad.get("message") or "").splitlines()[0][:200] if bad.get("message") else ""
+                  print(f"- `{tc.get('classname')}::{tc.get('name')}` — {msg}")
+          PY
+          cat failures.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open or update alert issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create live-check --color B60205 --description "Daily live check failures" 2>/dev/null || true
+          body="$(printf 'Daily live check failed on %s\n\nRun: %s\n\n%s\n' "$(date -u +%F)" "$RUN_URL" "$(cat failures.md)")"
+          issue="$(gh issue list --label live-check --state open --json number --jq '.[0].number')"
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "Live check failing" --label live-check \
+              --assignee "${{ github.repository_owner }}" --body "$body"
+          fi
+
+      - name: Close alert issue when green again
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(gh issue list --label live-check --state open --json number --jq '.[].number'); do
+            gh issue close "$n" --comment "Live check green again: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          done
