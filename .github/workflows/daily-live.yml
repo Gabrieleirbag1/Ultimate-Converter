@@ -1,7 +1,9 @@
 name: Daily live check
 
-# Runs the live download tests (real YouTube / TikTok / X / Instagram) once a day
-# to detect when a site changes and a downloader stops working.
+# Runs the live tests once a day (real YouTube / TikTok / X / Instagram downloads,
+# Spotify through the spotdl docker image, autotrace docker image) to detect when a
+# site or a tool changes and a converter stops working.
+# Needs the SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET repository secrets.
 # On failure: opens (or comments on) a "live-check" issue -> GitHub notifies you.
 # On success: closes that issue automatically.
 
@@ -27,7 +29,7 @@ jobs:
   live:
     name: Live downloads
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -47,26 +49,48 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt -r requirements-dev.txt pytest-rerunfailures
 
+      - name: Build docker images (spotdl, autotrace)
+        run: |
+          docker build -q -t spotdl ./docker-spotdl
+          docker build -q -t autotrace ./docker-autotrace
+
+      # The live fixtures *skip* Spotify when the credentials are missing: fail
+      # loudly instead, otherwise the daily check would silently stay green.
+      - name: Write Spotify credentials
+        env:
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+          SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
+        run: |
+          if [ -z "$SPOTIFY_CLIENT_ID" ] || [ -z "$SPOTIFY_CLIENT_SECRET" ]; then
+            echo "::error::SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET repository secrets are missing"
+            exit 1
+          fi
+          mkdir -p src/secrets
+          printf 'CLIENT_ID=%s\nCLIENT_SECRET=%s\n' "$SPOTIFY_CLIENT_ID" "$SPOTIFY_CLIENT_SECRET" > src/secrets/spotify.secret
+
       - name: Run live tests
         id: live
         run: >-
           pytest tests/live
-          -m "network and not docker"
+          -m "network or docker"
           --reruns 2 --reruns-delay 30
           --junitxml=reports/junit.xml
           -o junit_family=xunit2
 
-      # When something breaks, check whether the latest yt-dlp already fixes it:
-      # re-run only the failed tests (--lf) after upgrading yt-dlp.
-      - name: Retry failed tests with latest yt-dlp
+      # When something breaks, check whether the latest yt-dlp / spotdl already
+      # fix it: re-run only the failed tests (--lf) after upgrading them (on the
+      # host for yt-dlp, inside the spotdl image for spotdl and its own yt-dlp).
+      - name: Retry failed tests with latest yt-dlp / spotdl
         id: latest
         if: failure() && steps.live.outcome == 'failure'
         continue-on-error: true
         run: |
           pip install -U yt-dlp yt-dlp-ejs
           echo "version=$(python -m yt_dlp --version)" >> "$GITHUB_OUTPUT"
+          printf 'FROM spotdl\nRUN pip install -q -U spotdl yt-dlp\n' | docker build -q -t spotdl -
+          echo "spotdl=$(docker run --rm spotdl --version)" >> "$GITHUB_OUTPUT"
           pytest tests/live --lf \
-            -m "network and not docker" \
+            -m "network or docker" \
             --reruns 1 --reruns-delay 30 \
             --junitxml=reports/junit-latest.xml \
             -o junit_family=xunit2
@@ -76,6 +100,7 @@ jobs:
         env:
           LATEST_OUTCOME: ${{ steps.latest.outcome }}
           LATEST_VERSION: ${{ steps.latest.outputs.version }}
+          LATEST_SPOTDL: ${{ steps.latest.outputs.spotdl }}
         run: |
           python - <<'PY' > failures.md
           import os
@@ -98,8 +123,13 @@ jobs:
               return out
 
 
-          pinned = re.search(r"^yt-dlp==(\S+)", open("requirements.txt").read(), re.M)
-          pinned = pinned.group(1) if pinned else "?"
+          def pin(path, pattern):
+              m = re.search(pattern, open(path).read(), re.M)
+              return m.group(1) if m else "?"
+
+
+          pinned = pin("requirements.txt", r"^yt-dlp==(\S+)")
+          pinned_spotdl = pin("docker-spotdl/Dockerfile", r"spotdl==(\S+)")
 
           first = failed("reports/junit.xml")
           if first is None:
@@ -109,30 +139,41 @@ jobs:
               print("All live tests passed.")
               raise SystemExit
 
-          print(f"### Failing tests (pinned yt-dlp {pinned})\n")
+          print(f"### Failing tests (pinned yt-dlp {pinned}, spotdl {pinned_spotdl})\n")
           for name, msg in first:
               print(f"- `{name}` — {msg}")
 
           outcome = os.environ.get("LATEST_OUTCOME", "")
           latest = os.environ.get("LATEST_VERSION") or "?"
-          print(f"\n### Retry with latest yt-dlp ({latest})\n")
+          latest_spotdl = (os.environ.get("LATEST_SPOTDL") or "?").split()[-1]
+          print(f"\n### Retry with latest yt-dlp {latest} / spotdl {latest_spotdl}\n")
           still = failed("reports/junit-latest.xml")
-          if outcome == "success":
-              if latest == pinned:
-                  print(f"Passed on retry with the same version: probably a transient failure (rate limit, network).")
-              else:
-                  print(f"**All failing tests pass with yt-dlp {latest}** → bump `yt-dlp=={latest}` "
-                        "(and `yt-dlp-ejs`) in `requirements.txt`.")
-          elif still is None:
+          if outcome != "success" and still is None:
               print("Retry could not run (install or setup error), see the run logs.")
-          else:
-              fixed = {n for n, _ in first} - {n for n, _ in still}
-              if fixed:
-                  print("Fixed by the upgrade:\n")
-                  for n in sorted(fixed):
-                      print(f"- `{n}`")
-                  print()
-              print("**Still failing with the latest yt-dlp** (needs a code fix or the test URL is gone):\n")
+              raise SystemExit
+
+          fixed = {n for n, _ in first} - {n for n, _ in (still or [])}
+          fixed_spotify = {n for n in fixed if "TestSpotify" in n}
+          fixed_other = fixed - fixed_spotify
+          if fixed:
+              print("Fixed on retry:\n")
+              for n in sorted(fixed):
+                  print(f"- `{n}`")
+              print()
+          if fixed_other:
+              if latest != pinned:
+                  print(f"→ **bump `yt-dlp=={latest}`** (and `yt-dlp-ejs`) in `requirements.txt`.\n")
+              else:
+                  print("→ same yt-dlp version: probably a transient failure (rate limit, network).\n")
+          if fixed_spotify:
+              if latest_spotdl != pinned_spotdl:
+                  print(f"→ **bump `spotdl=={latest_spotdl}`** in `docker-spotdl/Dockerfile` "
+                        "(and `requirements.txt`), then rebuild the image.\n")
+              else:
+                  print("→ same spotdl version (its yt-dlp may have been upgraded): rebuild the "
+                        "`spotdl` image without cache, or it was transient.\n")
+          if still:
+              print("**Still failing with the latest versions** (needs a code fix or the test URL is gone):\n")
               for name, msg in still:
                   print(f"- `{name}` — {msg}")
           PY
