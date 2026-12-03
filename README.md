@@ -49,6 +49,42 @@ pytest tests/live -m "network or docker" # + Spotify / autotrace (needs ./instal
 YouTube needs a JavaScript runtime: the `deno` package from `requirements.txt` provides it, no system install needed.
 The offline suite needs `ffmpeg` and `7z` installed. The live tests use tiny public examples, which can disappear over time.
 
+### Daily live check (self-hosted runner)
+`.github/workflows/daily-live.yml` runs the live tests every day at 06:00 UTC and opens a `live-check` issue when they fail
+(closed automatically once green again). It needs the `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` repository secrets.
+
+It runs on a **self-hosted runner** with the `live-check` label: YouTube answers "Sign in to confirm you're not a bot"
+to GitHub-hosted runner IPs, which also breaks Spotify (spotdl fetches the audio from YouTube).
+The job builds and tests its own `spotdl-ci` / `autotrace-ci` images (`SPOTDL_IMAGE` / `AUTOTRACE_IMAGE`), so it never
+replaces the `spotdl` / `autotrace` images used by the deployed app on the same Docker daemon.
+
+0. **Security first (public repository):** in *Settings → Actions → General → Approval for running fork pull request
+   workflows*, choose **Require approval for all external contributors**. Otherwise a pull request from a fork could
+   target the runner and run code on the machine, with access to Docker (hence to the whole host).
+1. Download the runner: *Settings → Actions → Runners → New self-hosted runner → Linux / x64*, copy the *Download* commands:
+   ```bash
+   mkdir ~/actions-runner && cd ~/actions-runner
+   # curl -o actions-runner-linux-x64-<version>.tar.gz -L https://github.com/actions/runner/releases/download/...
+   # tar xzf ./actions-runner-linux-x64-<version>.tar.gz
+   ```
+2. Register it with the `live-check` label (the registration token is valid for 1 hour):
+   ```bash
+   cd ~/actions-runner
+   ./config.sh --unattended \
+     --url https://github.com/Gabrieleirbag1/Ultimate-Converter \
+     --token "$(gh api -X POST repos/Gabrieleirbag1/Ultimate-Converter/actions/runners/registration-token --jq .token)" \
+     --name "$(hostname)-live" --labels live-check
+   ```
+3. Install it as a service, so it restarts with the machine (replace `dev` with the user running it, who needs
+   access to `docker`, `gh`, `ffmpeg` and `7z`):
+   ```bash
+   sudo ./svc.sh install dev
+   sudo ./svc.sh start
+   sudo ./svc.sh status
+   ```
+   The runner must then show as **Idle** in *Settings → Actions → Runners*.
+   Run the check by hand with `gh workflow run daily-live.yml`.
+
 ## Debug helper for spotdl container
 bash `docker run --rm -v "$(pwd)/spotdl-errors:/root/.spotdl/errors" spotdl https://open.spotify.com/intl-fr/track/4aKkhZmKHRqW1mYKI0VTtC?si=6c64207e0ed14ba2`
 bash `cat $(ls -t spotdl-errors/ffmpeg_error_*.txt | head -1)`
