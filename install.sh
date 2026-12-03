@@ -16,3 +16,4 @@ touch src/secrets/spotify.secret
 echo "USERNAME=" > src/secrets/instagram.secret
 echo "CLIENT_ID=" > src/secrets/spotify.secret
 echo "CLIENT_SECRET=" >> src/secrets/spotify.secret
+[ -f src/secrets/reddit.secret ] || printf "CLIENT_ID=\nCLIENT_SECRET=\n" > src/secrets/reddit.secret
