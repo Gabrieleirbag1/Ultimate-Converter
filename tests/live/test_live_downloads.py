@@ -7,7 +7,7 @@ Opt-in only (excluded from PR CI):
 Examples are deliberately tiny (few seconds / KB) so the whole run stays short.
 Public posts can disappear: when a test fails, first check the URL in a browser.
 SoundCloud goes through yt-dlp like YouTube / TikTok.
-Reddit is intentionally not covered here (yet).
+Reddit posts need account cookies or OAuth credentials (src/secrets) from server IPs.
 """
 import io
 import os
@@ -17,6 +17,7 @@ import pytest
 
 from tests.helpers import requires_ffmpeg
 from tests.live.conftest import assert_audio_only, assert_image, assert_video, streams, zip_names
+from utils import REDDIT_CLIENT_ID, REDDIT_COOKIES_FILE
 
 pytestmark = [pytest.mark.network, requires_ffmpeg]
 
@@ -34,6 +35,8 @@ SPOTIFY_ALBUM = "https://open.spotify.com/album/6Fqbn50OIzVdlKYqWjyHdD"      # 2
 SPOTIFY_PLAYLIST = "https://open.spotify.com/playlist/0xNBp8mYSuS7BAHNM3PK8L"
 SOUNDCLOUD_TRACK = "https://soundcloud.com/ethmusic/lostin-powers-she-so-heavy"  # 2:23, m4a only
 SOUNDCLOUD_SET = "https://soundcloud.com/the-concept-band/sets/the-royal-concept-ep"  # 6 tracks, 3 DRM
+REDDIT_VIDEO_POST = "https://www.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/"
+REDDIT_VIDEO = "https://v.redd.it/zv89llsvexdz"                              # video of that post, 15 s
 
 
 # --------------------------------------------------------------------------- #
@@ -163,6 +166,26 @@ class TestSoundcloud:
         names = zip_names(path)
         assert names and all(n.endswith(".mp3") for n in names)
         assert [p.name for p in isolated_fs.output.iterdir()] == [os.path.basename(path)], "no leftovers"
+
+
+# --------------------------------------------------------------------------- #
+# Reddit (v.redd.it through yt-dlp; posts need cookies or credentials on
+# server IPs, which Reddit blocks for anonymous API requests)
+# --------------------------------------------------------------------------- #
+class TestReddit:
+    def test_hosted_video_has_audio(self, fetch):
+        s = assert_video(fetch(REDDIT_VIDEO, "mp4"))
+        assert "audio" in s
+
+    def test_hosted_video_to_audio(self, fetch):
+        assert_audio_only(fetch(REDDIT_VIDEO, "mp3"), "mp3")
+
+    @pytest.mark.skipif(not (REDDIT_CLIENT_ID or os.path.isfile(REDDIT_COOKIES_FILE)),
+                        reason="no Reddit credentials nor cookies in src/secrets")
+    def test_video_post_with_account(self, fetch):
+        path = fetch(REDDIT_VIDEO_POST, "mp4")
+        assert os.path.basename(path).startswith("That small heart attack")
+        assert "audio" in assert_video(path)
 
 
 # --------------------------------------------------------------------------- #
