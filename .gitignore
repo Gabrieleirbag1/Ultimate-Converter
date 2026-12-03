@@ -167,3 +167,5 @@ secrets/
 
 # Container logs (server_ultimate_converter.sh)
 logs/
+
+actions-runner/
