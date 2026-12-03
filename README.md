@@ -116,6 +116,27 @@ CLIENT_ID=<client_id>
 CLIENT_SECRET=<client_secret>
 ```
 
+### Reddit
+Hosted videos (`v.redd.it` links), pictures (`i.redd.it`, `preview.redd.it`) and GIFs download without any setup.
+Post, comment, gallery and share links (`reddit.com/r/<sub>/comments/...`, `/s/...`, `redd.it/<id>`) are read through the Reddit API,
+which Reddit blocks for anonymous requests coming from most servers ("You've been blocked by network security").
+Without any setup the public JSON API is tried, which still works from most home connections. Otherwise, use one of:
+
+**Cookies of a Reddit account** (Reddit no longer lets everyone create API apps):
+1. Log in to Reddit in your browser
+2. Export only the cookies of reddit.com in the Netscape `cookies.txt` format, with an extension such as
+   "Get cookies.txt LOCALLY" (Chrome/Firefox)
+3. Save the file as src/secrets/reddit-cookies.txt (it is read on every download: no restart needed to refresh it)
+
+The file must contain the `reddit_session` cookie. It gives access to the account: use a dedicated account and keep the file private.
+
+**OAuth API app** (if you have an existing app on [reddit.com/prefs/apps](https://www.reddit.com/prefs/apps) or access was granted by Reddit):
+fill src/secrets/reddit.secret with the client ID (string under the app name) and the secret. It has priority over the cookies.
+```
+CLIENT_ID=<client_id>
+CLIENT_SECRET=<client_secret>
+```
+
 # Acknowledgments
 - [Inkscape](https://inkscape.org/) - A powerful vector graphics editor used for converting vector files.
 - [AutoTrace](https://github.com/autotrace/autotrace) - A tool for converting bitmap images to vector graphics.
