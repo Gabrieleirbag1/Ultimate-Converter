@@ -6,6 +6,13 @@ name: Daily live check
 # Needs the SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET repository secrets.
 # On failure: opens (or comments on) a "live-check" issue -> GitHub notifies you.
 # On success: closes that issue automatically.
+#
+# Runs on a self-hosted runner (labels: self-hosted, linux, x64, live-check):
+# YouTube answers "Sign in to confirm you're not a bot" to GitHub-hosted runner
+# IPs, which also breaks Spotify (spotdl fetches the audio from YouTube).
+# The runner shares the docker daemon of the deployed app: the job builds and
+# tests its own images (SPOTDL_IMAGE / AUTOTRACE_IMAGE below) and never touches
+# the `spotdl` / `autotrace` images the app runs.
 
 on:
   schedule:
@@ -24,11 +31,13 @@ env:
   PYTHON_VERSION: "3.12"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
   FORCE_COLOR: "1"
+  SPOTDL_IMAGE: spotdl-ci
+  AUTOTRACE_IMAGE: autotrace-ci
 
 jobs:
   live:
     name: Live downloads
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, live-check]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -41,18 +50,29 @@ jobs:
             requirements.txt
             requirements-dev.txt
 
+      # The runner is persistent: install in a throw-away virtualenv so the
+      # upgrades of the retry step never leak into the next day's run.
+      - name: Create virtualenv
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
       - name: Install system tools (ffmpeg, 7z)
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ffmpeg p7zip-full
+          if command -v ffmpeg > /dev/null && command -v 7z > /dev/null; then
+            echo "ffmpeg and 7z already installed"
+          else
+            sudo -n apt-get update -qq
+            sudo -n apt-get install -y --no-install-recommends ffmpeg p7zip-full
+          fi
 
       - name: Install Python dependencies
         run: pip install -r requirements.txt -r requirements-dev.txt pytest-rerunfailures
 
       - name: Build docker images (spotdl, autotrace)
         run: |
-          docker build -q -t spotdl ./docker-spotdl
-          docker build -q -t autotrace ./docker-autotrace
+          docker build -q -t "$SPOTDL_IMAGE" ./docker-spotdl
+          docker build -q -t "$AUTOTRACE_IMAGE" ./docker-autotrace
 
       # The live fixtures *skip* Spotify when the credentials are missing: fail
       # loudly instead, otherwise the daily check would silently stay green.
@@ -87,8 +107,8 @@ jobs:
         run: |
           pip install -U yt-dlp yt-dlp-ejs
           echo "version=$(python -m yt_dlp --version)" >> "$GITHUB_OUTPUT"
-          printf 'FROM spotdl\nRUN pip install -q -U spotdl yt-dlp\n' | docker build -q -t spotdl -
-          echo "spotdl=$(docker run --rm spotdl --version)" >> "$GITHUB_OUTPUT"
+          printf 'FROM %s\nRUN pip install -q -U spotdl yt-dlp\n' "$SPOTDL_IMAGE" | docker build -q -t "$SPOTDL_IMAGE" -
+          echo "spotdl=$(docker run --rm "$SPOTDL_IMAGE" --version)" >> "$GITHUB_OUTPUT"
           pytest tests/live --lf \
             -m "network or docker" \
             --reruns 1 --reruns-delay 30 \
@@ -203,3 +223,8 @@ jobs:
           for n in $(gh issue list --label live-check --state open --json number --jq '.[].number'); do
             gh issue close "$n" --comment "Live check green again: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           done
+
+      # The workspace stays on the runner machine: do not leave the secret there.
+      - name: Remove Spotify credentials
+        if: always()
+        run: rm -f src/secrets/spotify.secret
