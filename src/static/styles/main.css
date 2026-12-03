@@ -303,6 +303,12 @@ main {
   --shadow-soft: 0 2px 4px rgba(0, 0, 0, 0.1);
 }
 
+/* The example machine keeps its own soft look */
+.machine {
+  --muted: #6b7280;
+  --shadow-soft: 0 2px 8px rgba(31, 35, 48, 0.08);
+}
+
 .hero {
   max-width: 760px;
   display: flex;
@@ -352,8 +358,7 @@ main {
   gap: 4px;
   min-width: 0;
   padding: 12px 10px;
-  border: 2px solid transparent;
-  border-radius: 5px;
+  border-radius: 12px;
   background-color: var(--card);
   box-shadow: var(--shadow-soft);
   transition: transform 0.35s, opacity 0.35s;
@@ -387,9 +392,8 @@ main {
 }
 
 .tile-out {
-  border-color: var(--primary);
-  background-color: #fff;
-  color: var(--primary);
+  background-color: var(--primary-soft);
+  color: var(--primary-dark);
 }
 
 .gear {
@@ -402,7 +406,7 @@ main {
   height: clamp(48px, 9vh, 68px);
   border-radius: 50%;
   background-color: var(--primary);
-  box-shadow: var(--shadow-card);
+  box-shadow: 0 6px 16px rgba(0, 90, 240, 0.35);
 }
 
 .gear svg {
