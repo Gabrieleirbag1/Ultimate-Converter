@@ -13,7 +13,7 @@ const DEMOS = [
     { inIcon: 'archive', input: 'project.7z', outIcon: 'package', output: 'project.zip',
       caption: 'Repack an archive into the format your friends can open.' },
     { inIcon: 'link', input: 'youtube.com/watch…', outIcon: 'music', output: 'song.mp3',
-      caption: 'Paste a YouTube, TikTok, X, Instagram or Spotify link, get the file.' },
+      caption: 'Paste a YouTube, TikTok, X, Instagram, Spotify or SoundCloud link, get the file.' },
 ];
 
 const CYCLE_MS = 3500;

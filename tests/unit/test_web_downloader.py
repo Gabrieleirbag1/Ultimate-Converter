@@ -44,6 +44,8 @@ def test_init_defaults(isolated_fs):
         ("https://www.instagram.com/reel/ABC/", "InstagramDownloader"),
         ("https://open.spotify.com/track/1", "SpotifyDownloader"),
         ("https://open.spotify.com/intl-fr/album/1", "SpotifyDownloader"),
+        ("https://soundcloud.com/artist/track", "YoutubeDownloader"),
+        ("https://soundcloud.com/artist/sets/my-ep", "YoutubeDownloader"),
     ],
 )
 def test_routing(isolated_fs, mocks, url, expected):
@@ -82,6 +84,15 @@ def test_other_downloaders_get_format_only(isolated_fs, mocks, url, name):
     mocks[name].assert_called_once_with(url, w.output_path, format="mp3")
 
 
+@pytest.mark.parametrize(
+    "url", ["https://soundcloud.com/artist/track", "https://soundcloud.com/artist/sets/my-ep"]
+)
+def test_soundcloud_gets_format_only(isolated_fs, mocks, url):
+    w = web.WebDownloader(url, "mp3", resolution="720", codec="vp9")
+    assert w.setup_download() is True
+    mocks["YoutubeDownloader"].assert_called_once_with(url, w.output_path, format="mp3")
+
+
 @pytest.mark.parametrize("url", ["https://vimeo.com/1", "not a url", "", "https://example.org/video.mp4"])
 def test_unknown_url_returns_none(isolated_fs, mocks, url):
     assert web.WebDownloader(url, "mp4").setup_download() is None
@@ -109,6 +120,9 @@ def test_constructor_exception_returns_none(isolated_fs, mocks):
         ("https://vm.tiktok.com/ZM1/", "YoutubeDownloader"),
         ("https://mobile.twitter.com/u/status/1", "TwitterDownloader"),
         ("https://spotify.link/abc", "SpotifyDownloader"),
+        ("https://m.soundcloud.com/artist/track", "YoutubeDownloader"),
+        ("https://on.soundcloud.com/AbC123", "YoutubeDownloader"),
+        ("soundcloud.com/artist/track", "YoutubeDownloader"),
     ],
 )
 def test_routing_variants(isolated_fs, mocks, url, expected):
@@ -119,7 +133,8 @@ def test_routing_variants(isolated_fs, mocks, url, expected):
 @pytest.mark.parametrize(
     "url",
     ["https://notyoutube.com/watch", "https://evil.com/?u=youtube.com", "https://youtube.com.evil.io/x",
-     "https://myinstagram.net/p/1", "http://[::1", "https://example.org/x.com/status/1"],
+     "https://myinstagram.net/p/1", "http://[::1", "https://example.org/x.com/status/1",
+     "https://notsoundcloud.com/a/t", "https://soundcloud.com.evil.io/a/t"],
 )
 def test_lookalike_hosts_are_rejected(isolated_fs, mocks, url):
     assert web.WebDownloader(url, "mp4").setup_download() is None

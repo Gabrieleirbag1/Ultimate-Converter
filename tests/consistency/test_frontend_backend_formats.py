@@ -67,3 +67,4 @@ def test_web_js_supported_sites_match_backend_routing():
     assert js["Twitter"] == set(web.TWITTER_DOMAINS)
     assert js["Instagram"] == set(web.INSTAGRAM_DOMAINS)
     assert js["Spotify"] == set(web.SPOTIFY_DOMAINS)
+    assert js["SoundCloud"] == set(web.SOUNDCLOUD_DOMAINS)

@@ -6,6 +6,7 @@ const SITE_DOMAINS = {
     Twitter: ['twitter.com', 'x.com'],
     Instagram: ['instagram.com'],
     Spotify: ['spotify.com', 'spotify.link'],
+    SoundCloud: ['soundcloud.com'],
 };
 
 function getHostname(url) {
@@ -75,7 +76,7 @@ function handleFileUpload() {
         types = ["Video", "Audio", "Image"]
     }
 
-    else if (media == "Spotify"){
+    else if (media == "Spotify" || media == "SoundCloud"){
         types = ["Audio"]
     }
 

@@ -1,6 +1,7 @@
 import os
 import time
 import re
+from urllib.parse import urlparse
 from yt_dlp import YoutubeDL
 from logs import log
 from converter import ClassicConverter
@@ -77,9 +78,25 @@ class YoutubeDownloader(BaseDownloader):
             return "bestvideo+bestaudio/best"
         return f"bestvideo{filters}+bestaudio/best{filters}/bestvideo+bestaudio/best"
 
+    def is_playlist(self) -> bool:
+        """True when the URL points to a playlist rather than a single media.
+
+        SoundCloud playlists are "sets" (``/<user>/sets/<name>``): only the path
+        is checked, so a track opened from a set (``?in=<user>/sets/<name>``) or
+        whose slug contains "playlist" stays a single track."""
+        url = self.url.strip()
+        try:
+            parsed = urlparse(url if '://' in url else 'https://' + url)
+            hostname = (parsed.hostname or '').lower()
+        except ValueError:
+            return 'playlist' in self.url
+        if hostname == 'soundcloud.com' or hostname.endswith('.soundcloud.com'):
+            return '/sets/' in parsed.path
+        return 'playlist' in self.url
+
     def download(self):
         """Download the youtube video or playlist"""
-        if 'playlist' in self.url:
+        if self.is_playlist():
             self.download_playlist()
         else:
             self.download_video()

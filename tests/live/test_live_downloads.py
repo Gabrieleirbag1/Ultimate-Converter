@@ -6,6 +6,7 @@ Opt-in only (excluded from PR CI):
 
 Examples are deliberately tiny (few seconds / KB) so the whole run stays short.
 Public posts can disappear: when a test fails, first check the URL in a browser.
+SoundCloud goes through yt-dlp like YouTube / TikTok.
 Reddit is intentionally not covered here (yet).
 """
 import io
@@ -31,6 +32,8 @@ INSTA_PHOTO = "https://www.instagram.com/p/BsOGulcndj-/"                    # wo
 SPOTIFY_TRACK = "https://open.spotify.com/track/22ea9e9wspXjaR7qfqfsdS"      # Blitzkrieg Bop, 2:13
 SPOTIFY_ALBUM = "https://open.spotify.com/album/6Fqbn50OIzVdlKYqWjyHdD"      # 2 tracks
 SPOTIFY_PLAYLIST = "https://open.spotify.com/playlist/0xNBp8mYSuS7BAHNM3PK8L"
+SOUNDCLOUD_TRACK = "https://soundcloud.com/ethmusic/lostin-powers-she-so-heavy"  # 2:23, m4a only
+SOUNDCLOUD_SET = "https://soundcloud.com/the-concept-band/sets/the-royal-concept-ep"  # 6 tracks, 3 DRM
 
 
 # --------------------------------------------------------------------------- #
@@ -138,6 +141,28 @@ class TestInstagram:
         import web
 
         assert web.WebDownloader(INSTA_REEL_SILENT, "mp3").setup_download() is None
+
+
+# --------------------------------------------------------------------------- #
+# SoundCloud (through yt-dlp, audio only)
+# --------------------------------------------------------------------------- #
+class TestSoundcloud:
+    @pytest.mark.parametrize("fmt,codec", [("mp3", "mp3"), ("flac", "flac")])
+    def test_track(self, fetch, fmt, codec):
+        assert_audio_only(fetch(SOUNDCLOUD_TRACK, fmt), codec)
+
+    def test_track_opened_from_a_set(self, fetch):
+        """``?in=<user>/sets/<name>`` must download the track only, not the set."""
+        path = fetch(f"{SOUNDCLOUD_TRACK}?in=the-concept-band/sets/the-royal-concept-ep", "mp3")
+        assert path.endswith(".mp3")
+
+    def test_set_is_zipped_without_drm_tracks(self, fetch, isolated_fs):
+        """DRM protected tracks are skipped, the others are zipped."""
+        path = fetch(SOUNDCLOUD_SET, "mp3")
+        assert path.endswith(".zip")
+        names = zip_names(path)
+        assert names and all(n.endswith(".mp3") for n in names)
+        assert [p.name for p in isolated_fs.output.iterdir()] == [os.path.basename(path)], "no leftovers"
 
 
 # --------------------------------------------------------------------------- #

@@ -118,7 +118,7 @@
 }
 
 /* Landscape phones: hero text and playground side by side */
-@media (max-height: 560px) and (min-width: 640px) {
+@media (max-height: 560px) and (min-width: 540px) {
   .hero {
     max-width: 960px;
     display: grid;
@@ -157,7 +157,7 @@
 }
 
 /* Landscape phones: options side by side, download page on two columns */
-@media (max-height: 560px) and (min-width: 640px) {
+@media (max-height: 560px) and (min-width: 540px) {
   .tool-card {
     max-width: 900px;
   }
@@ -188,5 +188,230 @@
 
   .media-preview {
     max-height: 52vh;
+  }
+}
+
+/* ############################# FIT ON ONE SCREEN #############################
+   Header + page must fit the viewport without scrolling (only the footer is below). */
+
+/* Small portrait phones */
+@media (max-width: 520px) and (max-height: 700px) {
+  .page {
+    padding-block: 10px;
+  }
+
+  .card {
+    padding-block: 14px;
+  }
+
+  .hero,
+  .tool-card,
+  .download-div {
+    gap: 10px;
+  }
+
+  .playground {
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .tile {
+    padding: 8px;
+  }
+
+  .demo-caption {
+    min-height: 0;
+  }
+
+  .chips {
+    gap: 6px;
+  }
+
+  .chip {
+    padding: 4px 9px;
+    font-size: 0.8rem;
+  }
+
+  .btn-action {
+    min-height: 44px;
+  }
+
+  .media-preview {
+    max-height: 24vh;
+  }
+}
+
+@media (max-width: 520px) and (max-height: 600px) {
+  :root {
+    --header-h: 48px;
+  }
+
+  .hero h1 {
+    font-size: 1.6rem;
+  }
+
+  .tagline br {
+    display: none;
+  }
+
+  .tile {
+    flex-direction: row;
+    padding: 6px 8px;
+  }
+
+  .tile-icon {
+    display: none;
+  }
+
+  .chip .icon {
+    display: none;
+  }
+
+  .hero-actions {
+    gap: 8px;
+  }
+
+  .step-icon {
+    display: none;
+  }
+
+  .select-div {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .media-preview {
+    max-height: 20vh;
+  }
+}
+
+/* Landscape phones */
+@media (max-height: 460px) {
+  :root {
+    --header-h: 44px;
+  }
+
+  .header-main {
+    padding-block: 4px;
+  }
+
+  .brand img {
+    width: 30px;
+    height: 30px;
+  }
+
+  .brand-name {
+    font-size: 1.05rem;
+  }
+
+  .main-nav a {
+    padding: 5px 10px;
+  }
+
+  .main-nav a svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .page {
+    padding-block: 6px;
+  }
+
+  .card {
+    padding: 8px 14px;
+  }
+
+  .tool-card,
+  .download-div {
+    gap: 6px;
+  }
+
+  .tool-title {
+    font-size: 1.1rem;
+  }
+
+  h4 {
+    font-size: 1rem;
+  }
+
+  .drop_box,
+  .web-box {
+    padding: 8px 12px;
+  }
+
+  .step {
+    gap: 6px;
+  }
+
+  .btn {
+    min-height: 36px;
+    padding: 4px 16px;
+    font-size: 0.95rem;
+  }
+
+  .download-form input[type="text"],
+  select {
+    min-height: 36px;
+    padding-block: 4px;
+  }
+
+  .select-div {
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 6px 10px;
+    margin: 0 0 4px;
+  }
+
+  .choose-div {
+    gap: 2px;
+  }
+
+  .choose-div label {
+    font-size: 0.75rem;
+  }
+
+  .progress {
+    gap: 2px;
+  }
+
+  .progress-label {
+    font-size: 0.85rem;
+  }
+
+  .progress-track {
+    height: 8px;
+  }
+
+  .progress-detail {
+    min-height: 0;
+    font-size: 0.75rem;
+  }
+
+  .hero h1 {
+    font-size: 1.4rem;
+  }
+
+  .hero-actions .btn {
+    min-height: 36px;
+  }
+
+  .playground {
+    padding: 8px;
+  }
+
+  .chip {
+    padding: 3px 9px;
+    font-size: 0.8rem;
+  }
+
+  .file-info {
+    gap: 4px;
+  }
+
+  .links-div {
+    gap: 8px;
+  }
+
+  .again-div {
+    font-size: 0.85rem;
   }
 }

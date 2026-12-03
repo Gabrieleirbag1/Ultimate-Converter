@@ -12,6 +12,7 @@ REDDIT_DOMAINS = ('reddit.com', 'redd.it')
 TWITTER_DOMAINS = ('twitter.com', 'x.com')
 INSTAGRAM_DOMAINS = ('instagram.com',)
 SPOTIFY_DOMAINS = ('spotify.com', 'spotify.link')
+SOUNDCLOUD_DOMAINS = ('soundcloud.com',)
 
 
 def get_hostname(url: str) -> str:
@@ -64,6 +65,9 @@ class WebDownloader:
                 web_dl.download()
             elif host_matches(hostname, SPOTIFY_DOMAINS):
                 web_dl = SpotifyDownloader(self.url, self.output_path, format=self.format)
+                web_dl.download()
+            elif host_matches(hostname, SOUNDCLOUD_DOMAINS):
+                web_dl = YoutubeDownloader(self.url, self.output_path, format=self.format)
                 web_dl.download()
             else:
                 return None
