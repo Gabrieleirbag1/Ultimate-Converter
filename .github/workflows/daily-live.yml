@@ -205,7 +205,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          gh label create live-check --color B60205 --description "Daily live check failures" 2>/dev/null || true
+          # gh api, not `gh label create`: the runner's gh (Ubuntu 22.04 package, 2.4.0) predates it.
+          gh api "repos/$GITHUB_REPOSITORY/labels" -f name=live-check -f color=B60205 \
+            -f description="Daily live check failures" > /dev/null 2>&1 || true
           body="$(printf 'Daily live check failed on %s\n\nRun: %s\n\n%s\n' "$(date -u +%F)" "$RUN_URL" "$(cat failures.md)")"
           issue="$(gh issue list --label live-check --state open --json number --jq '.[0].number')"
           if [ -n "$issue" ]; then
@@ -221,7 +223,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for n in $(gh issue list --label live-check --state open --json number --jq '.[].number'); do
-            gh issue close "$n" --comment "Live check green again: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            # comment then close: `gh issue close --comment` does not exist in gh 2.4.0 (runner's version)
+            gh issue comment "$n" --body "Live check green again: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            gh issue close "$n"
           done
 
       # The workspace stays on the runner machine: do not leave the secret there.
