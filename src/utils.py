@@ -76,3 +76,12 @@ except FileNotFoundError:
 _spotify_secrets = read_secret_file('spotify.secret')
 SPOTIFY_CLIENT_ID = _spotify_secrets.get('CLIENT_ID')
 SPOTIFY_CLIENT_SECRET = _spotify_secrets.get('CLIENT_SECRET')
+
+# Reddit (optional): OAuth credentials of a "script" app, needed when Reddit
+# blocks anonymous requests from the server IP (most datacenter IPs).
+_reddit_secrets = read_secret_file('reddit.secret')
+REDDIT_CLIENT_ID = _reddit_secrets.get('CLIENT_ID')
+REDDIT_CLIENT_SECRET = _reddit_secrets.get('CLIENT_SECRET')
+# Alternative when no API app can be created: cookies of a logged-in account
+# exported from a browser (Netscape cookies.txt format)
+REDDIT_COOKIES_FILE = os.path.join(SECRETS_PATH, 'reddit-cookies.txt')
