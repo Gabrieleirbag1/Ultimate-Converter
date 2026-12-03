@@ -1,4 +1,7 @@
-FROM debian:stable-20230522-slim
+# Pin the release codename, not `stable`: the old `stable-YYYYMMDD` snapshots keep
+# `stable` in their apt sources, so once Debian 13 became stable apt-get tried a
+# partial bookworm -> trixie upgrade and dpkg failed.
+FROM debian:bookworm-slim
 
 # 1. Fetch new versions of packages.
 # 2. Fetch `git`, so we can download the `autotrace` source.
