@@ -3,7 +3,7 @@
 ## Description
 
 Ultimate-Converter is a powerful and versatile media conversion tool that allows users to effortlessly convert image, video, audio, vector and archive files between various formats. 
-Additionally, you can download medias from few websites including Youtube, Spotify, Twitter, Instagram, Tiktok and Reddit.
+Additionally, you can download medias from few websites including Youtube, Spotify, SoundCloud, Twitter, Instagram, Tiktok and Reddit.
 
 ## Installation
 To install Ultimate-Converter, you can use the following command:
@@ -43,7 +43,7 @@ Start on boot with `sudo crontab -e`: `@reboot <path/to/this/repo>/server_ultima
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt
 pytest -m "not network and not docker"   # offline suite, run by the CI on every pull request
-pytest tests/live -m network             # real downloads (YouTube, TikTok, Twitter/X, Instagram)
+pytest tests/live -m network             # real downloads (YouTube, TikTok, Twitter/X, Instagram, SoundCloud)
 pytest tests/live -m "network or docker" # + Spotify / autotrace (needs ./install.sh images and src/secrets)
 ```
 YouTube needs a JavaScript runtime: the `deno` package from `requirements.txt` provides it, no system install needed.
