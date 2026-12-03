@@ -87,6 +87,9 @@ def test_get_yt_dlp_format_without_attributes(tmp_path):
         ("https://www.youtube.com/playlist?list=PL1", "download_playlist"),
         ("https://www.youtube.com/watch?v=1", "download_video"),
         ("https://youtu.be/1", "download_video"),
+        ("https://soundcloud.com/artist/sets/my-ep", "download_playlist"),
+        ("https://soundcloud.com/artist/track", "download_video"),
+        ("https://soundcloud.com/artist/my-playlist-song", "download_video"),
     ],
 )
 def test_download_dispatch(tmp_path, mocker, url, method):
@@ -96,6 +99,26 @@ def test_download_dispatch(tmp_path, mocker, url, method):
     y.download()
     (pl if method == "download_playlist" else vid).assert_called_once_with()
     (vid if method == "download_playlist" else pl).assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        ("https://www.youtube.com/playlist?list=PL1", True),
+        ("https://www.youtube.com/watch?v=1", False),
+        ("https://soundcloud.com/artist/sets/my-ep", True),
+        ("https://m.soundcloud.com/artist/sets/my-ep", True),
+        ("soundcloud.com/artist/sets/my-ep", True),
+        ("https://SoundCloud.com/artist/sets/my-ep/s-SecretToken", True),
+        ("https://soundcloud.com/artist/track", False),
+        ("https://soundcloud.com/artist/track?in=artist/sets/my-ep", False),
+        ("https://soundcloud.com/artist/my-playlist-song", False),
+        ("https://soundcloud.com/artist/track?in=artist/sets/playlist", False),
+        ("http://[::1/playlist", True),  # unparsable URL: legacy substring check
+    ],
+)
+def test_is_playlist(tmp_path, url, expected):
+    assert YoutubeDownloader(url, str(tmp_path)).is_playlist() is expected
 
 
 class TestGetDownloadedPath:
@@ -191,6 +214,21 @@ class TestDownloadVideo:
             YoutubeDownloader("https://youtu.be/v", str(tmp_path), format="mp3").download_video()
         assert has_log(logs(), "ERROR", "Error converting file")
 
+    def test_soundcloud_audio_is_converted(self, tmp_path, ydl_factory, classic, mocker):
+        """SoundCloud only has audio streams (e.g. HLS AAC in m4a)."""
+        fm = mocker.patch.object(ytmod, "FileManager")
+        target = tmp_path / "Track_20260101-000000.m4a"
+        target.write_bytes(b"x")
+        instances = ydl_factory({"id": "t", "ext": "m4a"}, {"t": str(target)})
+        y = YoutubeDownloader("https://soundcloud.com/artist/track", str(tmp_path), format="mp3")
+        y.download_video()
+        assert instances[0].opts["format"] == "bestvideo+bestaudio/best"  # falls back to best audio
+        classic.assert_called_once_with(str(target), "mp3")
+        assert not target.exists()
+        assert y.final_file_name == "/out/converted.mp3"
+        assert y.medias_list == []
+        fm.assert_not_called()
+
     def test_title_containing_webm_is_preserved(self, tmp_path, ydl_factory, classic):
         target = str(tmp_path / "my webm tutorial.mkv")
         ydl_factory({"id": "v"}, {"v": target})
@@ -252,6 +290,20 @@ class TestDownloadPlaylist:
         ydl_factory(info, {"1": str(pl_dir / "one.mp4")})
         YoutubeDownloader("https://youtube.com/playlist?list=1", str(tmp_path), format="mp4").download_playlist()
         assert not pl_dir.exists()
+
+    def test_soundcloud_set_skips_drm_tracks(self, tmp_path, ydl_factory, classic, mocker):
+        """DRM protected tracks of a set are None entries (ignoreerrors): the rest is zipped."""
+        fm = mocker.patch.object(ytmod, "FileManager")
+        fm.return_value.zip_final_filename = "/out/My EP.zip"
+        info = {"title": "My EP", "entries": [None, {"id": "1", "title": "one"}, None, {"id": "2", "title": "two"}]}
+        files = {"1": str(tmp_path / "one.m4a"), "2": str(tmp_path / "two.m4a")}
+        instances = ydl_factory(info, files)
+        y = YoutubeDownloader("https://soundcloud.com/artist/sets/my-ep", str(tmp_path), format="mp3")
+        y.download()
+        assert instances[0].opts["ignoreerrors"] is True
+        assert classic.call_count == 2
+        assert y.medias_list == ["/out/converted.mp3", "/out/converted.mp3"]
+        assert y.final_file_name == "/out/My EP.zip"
 
     def test_options(self, tmp_path, ydl_factory, mocker):
         mocker.patch.object(ytmod, "FileManager")
