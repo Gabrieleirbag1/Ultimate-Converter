@@ -32,6 +32,12 @@ FORMATS = {
     'archive': ARCHIVE
 }
 
+# Docker images of the external tools. Overridable so a CI runner sharing the
+# docker daemon of a deployed app can build and test its own copies under other
+# tags without replacing the images the app runs.
+SPOTDL_IMAGE = os.environ.get('SPOTDL_IMAGE') or 'spotdl'
+AUTOTRACE_IMAGE = os.environ.get('AUTOTRACE_IMAGE') or 'autotrace'
+
 SECRETS_PATH = os.path.join(os.path.dirname(__file__), 'secrets')
 
 

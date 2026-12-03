@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 import web
+from utils import AUTOTRACE_IMAGE, SPOTDL_IMAGE
 
 
 @pytest.fixture
@@ -74,13 +75,13 @@ def _docker_image(name):
 def spotdl_ready():
     import spotify_downloader
 
-    if not _docker_image("spotdl"):
-        pytest.skip("docker image 'spotdl' not built (./install.sh)")
+    if not _docker_image(SPOTDL_IMAGE):
+        pytest.skip(f"docker image '{SPOTDL_IMAGE}' not built (./install.sh)")
     if not (spotify_downloader.SPOTIFY_CLIENT_ID and spotify_downloader.SPOTIFY_CLIENT_SECRET):
         pytest.skip("Spotify credentials missing in src/secrets/spotify.secret")
 
 
 @pytest.fixture
 def autotrace_ready():
-    if not _docker_image("autotrace"):
-        pytest.skip("docker image 'autotrace' not built (./install.sh)")
+    if not _docker_image(AUTOTRACE_IMAGE):
+        pytest.skip(f"docker image '{AUTOTRACE_IMAGE}' not built (./install.sh)")

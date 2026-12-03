@@ -7,7 +7,7 @@ import threading
 from logs import log
 from converter import ClassicConverter
 from file_manager import FileManager
-from utils import SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET
+from utils import SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTDL_IMAGE
 from progress import current, report
 
 class SpotifyDownloader:
@@ -31,7 +31,7 @@ class SpotifyDownloader:
             'docker', 'run', '--rm',
             '-v', f"{script_dir_name}:{script_dir_name}",
             '-w', script_dir_name,
-            'spotdl',
+            SPOTDL_IMAGE,
             'download',
             self.url,
             '--output', self.unique_dir,

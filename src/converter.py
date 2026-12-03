@@ -1,7 +1,7 @@
 from shutil import rmtree
 import subprocess, os, random, ffmpeg, patoolib
 
-from utils import AUDIO, IMAGE, VIDEO, VECTOR, ARCHIVE, AUTOTRACE_VECTOR
+from utils import AUDIO, IMAGE, VIDEO, VECTOR, ARCHIVE, AUTOTRACE_VECTOR, AUTOTRACE_IMAGE
 from logs import log
 from progress import report, run_ffmpeg
 
@@ -140,7 +140,7 @@ class ImageToVectorConverter(BaseConverter):
             # subprocess.run(['potrace', bmp_file] + args + ['-o', self.output_file])
             report('Vectorizing')
             script_dir_name = os.path.dirname(os.path.realpath(__file__))
-            subprocess.run(['docker', 'run', '--rm', '-v', f"{script_dir_name}:{script_dir_name}", '-w', script_dir_name, 'autotrace', '-preserve-width', '-color-count', str(AUTOTRACE_VECTOR[self.type_output_file]), bmp_file, '-output-file', self.output_file, '-output-format', self.type_output_file], check=True)
+            subprocess.run(['docker', 'run', '--rm', '-v', f"{script_dir_name}:{script_dir_name}", '-w', script_dir_name, AUTOTRACE_IMAGE, '-preserve-width', '-color-count', str(AUTOTRACE_VECTOR[self.type_output_file]), bmp_file, '-output-file', self.output_file, '-output-format', self.type_output_file], check=True)
             log(f'Converted {self.input_file} to {self.output_file}', "DEBUG")
             return True
         except subprocess.CalledProcessError as e:
