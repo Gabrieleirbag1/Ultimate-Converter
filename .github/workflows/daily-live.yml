@@ -1,6 +1,6 @@
 name: Daily live check
 
-# Runs the live tests once a day (real YouTube / TikTok / X / Instagram downloads,
+# Runs the live tests once a day (real YouTube / TikTok / X / Instagram / SoundCloud downloads,
 # Spotify through the spotdl docker image, autotrace docker image) to detect when a
 # site or a tool changes and a converter stops working.
 # Needs the SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET repository secrets.
