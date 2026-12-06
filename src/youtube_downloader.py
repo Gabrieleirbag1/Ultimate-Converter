@@ -3,11 +3,15 @@ import time
 import re
 from urllib.parse import urlparse
 from yt_dlp import YoutubeDL
+from yt_dlp.utils import DownloadError
+import soundcloud_fallback
 from logs import log
 from converter import ClassicConverter
 from base_downloader import BaseDownloader
 from file_manager import FileManager
 from progress import report, yt_dlp_progress_hook, yt_dlp_postprocessor_hook
+
+MAX_LISTED_TRACKS = 10  # Tracks named in a warning, the others are counted
 
 
 def get_js_runtimes() -> dict:
@@ -20,6 +24,19 @@ def get_js_runtimes() -> dict:
         return {'deno': {'path': deno.find_deno_bin()}}
     except Exception:
         return {'deno': {}}  # fall back to a deno found on the PATH
+
+
+def sanitize(name: str) -> str:
+    """Make a title usable as a file name"""
+    return re.sub(r'[|:*?"<>\\/]', '_', name)
+
+
+def list_tracks(names: list[str]) -> str:
+    """``A, B and 3 more`` for a warning"""
+    listed = ', '.join(names[:MAX_LISTED_TRACKS])
+    if len(names) > MAX_LISTED_TRACKS:
+        listed += f" and {len(names) - MAX_LISTED_TRACKS} more"
+    return listed
 
 
 def progress_options() -> dict:
@@ -94,6 +111,14 @@ class YoutubeDownloader(BaseDownloader):
             return '/sets/' in parsed.path
         return 'playlist' in self.url
 
+    def is_soundcloud(self) -> bool:
+        url = self.url.strip()
+        try:
+            hostname = (urlparse(url if '://' in url else 'https://' + url).hostname or '').lower()
+        except ValueError:
+            return False
+        return hostname == 'soundcloud.com' or hostname.endswith('.soundcloud.com')
+
     def download(self):
         """Download the youtube video or playlist"""
         if self.is_playlist():
@@ -132,6 +157,52 @@ class YoutubeDownloader(BaseDownloader):
                 return filepath
         return ydl.prepare_filename(info)
 
+    def download_from_youtube(self, track: dict, directory: str, name: str) -> tuple[str, str] | None:
+        """Download from YouTube a SoundCloud track that cannot be downloaded from SoundCloud
+
+        :param dict track: Metadata of the SoundCloud track
+        :param str directory: Directory of the downloaded file
+        :param str name: Name of the downloaded file, without extension
+        :return: Path of the downloaded file and title of the YouTube video, or None if not found
+        :rtype: tuple[str, str] | None"""
+        match = soundcloud_fallback.find_on_youtube(track)
+        if not match:
+            return None
+        ydl_opts = {
+            'format': 'bestaudio/best',
+            'outtmpl': os.path.join(directory, sanitize(name)[:80].replace('%', '%%') + '.%(ext)s'),
+            'noplaylist': True,
+            'js_runtimes': get_js_runtimes(),
+            **progress_options(),
+        }
+        try:
+            with YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(match['url'], download=True)
+                if not info:
+                    return None
+                return self.get_downloaded_path(ydl, info), match.get('title') or match['url']
+        except DownloadError as e:
+            log(f"Could not download {match['url']} from YouTube: {e}", "WARNING")
+            return None
+
+    def download_drm_track(self, timestamp: str) -> list[str]:
+        """Download from YouTube the single SoundCloud track of ``self.url``, which is DRM protected
+
+        :return: Path of the downloaded file
+        :rtype: list[str]
+        :raises ValueError: If the track is not found on YouTube"""
+        report('Searching on YouTube')
+        track = soundcloud_fallback.track_metadata(self.url)
+        result = self.download_from_youtube(track, self.output_path, f"{soundcloud_fallback.track_name(track)}_{timestamp}") if track else None
+        if not result:
+            raise ValueError(f"{self.url} is DRM protected and was not found on YouTube")
+        path, youtube_title = result
+        self.warnings.append(
+            "This track is DRM protected on SoundCloud: it was downloaded from YouTube instead "
+            f"({youtube_title}). Please check that it is the right recording."
+        )
+        return [path]
+
     def download_video(self):
         """Download a single youtube video"""
         timestamp = time.strftime("%Y%m%d-%H%M%S")
@@ -146,16 +217,22 @@ class YoutubeDownloader(BaseDownloader):
 
         report('Fetching media information')
 
-        with YoutubeDL(ydl_opts) as ydl:
-            info_dict = ydl.extract_info(self.url, download=True)
-            if not info_dict:
-                raise ValueError(f"Could not extract information from {self.url}")
-            if info_dict.get('entries') is not None:
-                # Some extractors (e.g. Twitter/X) wrap a post in a playlist,
-                # even when it only contains one video.
-                paths = [self.get_downloaded_path(ydl, entry) for entry in info_dict['entries'] if entry]
-            else:
-                paths = [self.get_downloaded_path(ydl, info_dict)]
+        try:
+            with YoutubeDL(ydl_opts) as ydl:
+                info_dict = ydl.extract_info(self.url, download=True)
+                if not info_dict:
+                    raise ValueError(f"Could not extract information from {self.url}")
+                if info_dict.get('entries') is not None:
+                    # Some extractors (e.g. Twitter/X) wrap a post in a playlist,
+                    # even when it only contains one video.
+                    paths = [self.get_downloaded_path(ydl, entry) for entry in info_dict['entries'] if entry]
+                else:
+                    paths = [self.get_downloaded_path(ydl, info_dict)]
+        except DownloadError as e:
+            if not (self.is_soundcloud() and soundcloud_fallback.is_drm_error(e)):
+                raise
+            info_dict = {}
+            paths = self.download_drm_track(timestamp)
 
         if not paths:
             raise ValueError(f"No media could be downloaded from {self.url}")
@@ -207,19 +284,26 @@ class YoutubeDownloader(BaseDownloader):
                 self.medias_list.append(self.final_file_name)
                 log(self.medias_list, "DEBUG")
 
+        playlist_title = sanitize(info_dict.get('title') or 'playlist')
+        skipped = len(all_entries) - len(entries)
+        if skipped and self.is_soundcloud():
+            # Tracks only streamed with DRM on SoundCloud are searched on YouTube
+            fallback_dir = next(iter(download_dirs), None) or os.path.join(self.output_path, f"{playlist_title[:80]}_{timestamp}")
+            download_dirs.add(fallback_dir)
+            os.makedirs(fallback_dir, exist_ok=True)
+            skipped = self.download_missing_tracks({str(entry.get('id')) for entry in entries}, fallback_dir, skipped)
+
         if not self.medias_list:
             raise ValueError(f"No media could be downloaded from playlist {self.url}")
 
-        skipped = len(all_entries) - len(entries)
         if skipped:
-            # e.g. SoundCloud tracks only streamed with DRM, private or geo-blocked videos
+            # e.g. private, deleted or geo-blocked media
             log(f"{skipped}/{len(all_entries)} entries of {self.url} could not be downloaded", "WARNING")
             self.warnings.append(
                 f"{skipped} of the {len(all_entries)} items of the playlist could not be downloaded "
                 "(DRM protected, private or unavailable) and are missing from the archive."
             )
 
-        playlist_title = re.sub(r'[|:*?"<>\\/]', '_', info_dict.get('title') or 'playlist')
         file_manager = FileManager(self.medias_list, self.output_path, playlist_title)
         file_manager.make_archive()
         self.final_file_name = file_manager.zip_final_filename
@@ -231,3 +315,38 @@ class YoutubeDownloader(BaseDownloader):
                 except OSError:
                     log(f"Could not remove playlist directory {directory}", "WARNING")
         log(f"Downloaded playlist: {info_dict.get('title')}", "INFO")
+
+    def download_missing_tracks(self, downloaded_ids: set[str], directory: str, skipped: int) -> int:
+        """Download from YouTube the tracks of a SoundCloud set that SoundCloud did not give
+
+        :param set[str] downloaded_ids: SoundCloud ids of the downloaded tracks
+        :param str directory: Directory of the downloaded files
+        :param int skipped: Number of tracks that SoundCloud did not give
+        :return: Number of tracks still missing
+        :rtype: int"""
+        track_urls = soundcloud_fallback.missing_tracks(self.url, downloaded_ids)
+        replaced: list[str] = []
+        for index, track_url in enumerate(track_urls, start=1):
+            report('Searching on YouTube', detail=f"{index}/{len(track_urls)}")
+            track = soundcloud_fallback.track_metadata(track_url)
+            if not track:
+                continue
+            name = soundcloud_fallback.track_name(track)
+            result = self.download_from_youtube(track, directory, name)
+            if not result:
+                continue
+            report('Converting', detail=f"{index}/{len(track_urls)}")
+            self.final_file_name = result[0]
+            self.convert_file(self.final_file_name.rsplit('.', 1)[1])
+            self.medias_list.append(self.final_file_name)
+            replaced.append(name)
+
+        if replaced:
+            log(f"{len(replaced)} tracks of {self.url} downloaded from YouTube: {replaced}", "INFO")
+            self.warnings.append(
+                (f"{len(replaced)} tracks are" if len(replaced) > 1 else "1 track is")
+                + " DRM protected on SoundCloud and downloaded from YouTube instead: "
+                f"{list_tracks(replaced)}. Please check that "
+                + ("they are the right recordings." if len(replaced) > 1 else "it is the right recording.")
+            )
+        return max(0, skipped - len(replaced))
