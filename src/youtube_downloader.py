@@ -83,6 +83,9 @@ class YoutubeDownloader(BaseDownloader):
 
         Resolution and codec are preferences: when no stream matches them,
         yt-dlp falls back to the best available streams instead of failing."""
+        if self.is_soundcloud():
+            return soundcloud_fallback.FULL_TRACK_FORMAT
+
         filters = ''
 
         if getattr(self, 'resolution', 'best') != 'best':
@@ -186,7 +189,8 @@ class YoutubeDownloader(BaseDownloader):
             return None
 
     def download_drm_track(self, timestamp: str) -> list[str]:
-        """Download from YouTube the single SoundCloud track of ``self.url``, which is DRM protected
+        """Download from YouTube the single SoundCloud track of ``self.url``,
+        which is DRM protected or only a preview on SoundCloud
 
         :return: Path of the downloaded file
         :rtype: list[str]
@@ -195,10 +199,11 @@ class YoutubeDownloader(BaseDownloader):
         track = soundcloud_fallback.track_metadata(self.url)
         result = self.download_from_youtube(track, self.output_path, f"{soundcloud_fallback.track_name(track)}_{timestamp}") if track else None
         if not result:
-            raise ValueError(f"{self.url} is DRM protected and was not found on YouTube")
+            raise ValueError(f"{self.url} cannot be downloaded in full from SoundCloud and was not found on YouTube")
         path, youtube_title = result
         self.warnings.append(
-            "This track is DRM protected on SoundCloud: it was downloaded from YouTube instead "
+            "This track is DRM protected or only a 30 seconds preview on SoundCloud: "
+            "it was downloaded from YouTube instead "
             f"({youtube_title}). Please check that it is the right recording."
         )
         return [path]
@@ -229,7 +234,7 @@ class YoutubeDownloader(BaseDownloader):
                 else:
                     paths = [self.get_downloaded_path(ydl, info_dict)]
         except DownloadError as e:
-            if not (self.is_soundcloud() and soundcloud_fallback.is_drm_error(e)):
+            if not (self.is_soundcloud() and soundcloud_fallback.is_unavailable_error(e)):
                 raise
             info_dict = {}
             paths = self.download_drm_track(timestamp)
@@ -301,7 +306,7 @@ class YoutubeDownloader(BaseDownloader):
             log(f"{skipped}/{len(all_entries)} entries of {self.url} could not be downloaded", "WARNING")
             self.warnings.append(
                 f"{skipped} of the {len(all_entries)} items of the playlist could not be downloaded "
-                "(DRM protected, private or unavailable) and are missing from the archive."
+                "(DRM protected, preview only, private or unavailable) and are missing from the archive."
             )
 
         file_manager = FileManager(self.medias_list, self.output_path, playlist_title)
@@ -345,7 +350,7 @@ class YoutubeDownloader(BaseDownloader):
             log(f"{len(replaced)} tracks of {self.url} downloaded from YouTube: {replaced}", "INFO")
             self.warnings.append(
                 (f"{len(replaced)} tracks are" if len(replaced) > 1 else "1 track is")
-                + " DRM protected on SoundCloud and downloaded from YouTube instead: "
+                + " DRM protected or only a 30 seconds preview on SoundCloud and downloaded from YouTube instead: "
                 f"{list_tracks(replaced)}. Please check that "
                 + ("they are the right recordings." if len(replaced) > 1 else "it is the right recording.")
             )

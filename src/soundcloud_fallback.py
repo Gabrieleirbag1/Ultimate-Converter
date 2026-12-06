@@ -1,12 +1,14 @@
 """Find on YouTube the SoundCloud tracks that cannot be downloaded from SoundCloud.
 
-Some tracks (mostly from major labels) are only streamed with DRM on SoundCloud:
-yt-dlp cannot download them. Their metadata (artist, title, duration) is still
+Some tracks (mostly from major labels) are only streamed with DRM on SoundCloud,
+others (SoundCloud Go+) only as a 30 seconds preview without an account: yt-dlp
+cannot download them in full. Their metadata (artist, title, duration) is still
 public, so the same track is searched on YouTube, like spotdl does for Spotify.
 A result is kept only when its duration and title match, so that a remix, a
 "slowed + reverb" edit or a one hour loop is never taken for the original.
 """
 import re
+from difflib import SequenceMatcher
 
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
@@ -19,12 +21,31 @@ UNWANTED_VERSIONS = (
     'slowed', 'reverb', 'sped up', 'speed up', 'nightcore', '8d', 'hour', 'loop',
     'karaoke', 'instrumental', 'cover', 'remix', 'live', 'acoustic', 'bass boosted',
 )
+MAX_PREVIEW_MATCH_DURATION = 20 * 60  # seconds
+MIN_WORD_SIMILARITY = 0.8  # "flamin" and "flaming" are the same word
 QUIET_OPTIONS = {'quiet': True, 'no_warnings': True}
 
+# yt-dlp format of SoundCloud downloads: a track only available as a 30 seconds
+# preview fails ("Requested format is not available") instead of being cut
+FULL_TRACK_FORMAT = 'bestaudio[format_id!*=preview]/best[format_id!*=preview]'
 
-def is_drm_error(error: Exception) -> bool:
-    """True when yt-dlp failed because the media is only streamed with DRM"""
-    return 'DRM protected' in str(error)
+
+def is_unavailable_error(error: Exception) -> bool:
+    """True when yt-dlp failed because the track is DRM protected or only a preview"""
+    message = str(error)
+    return 'DRM protected' in message or 'Requested format is not available' in message
+
+
+def is_preview_format(info_format: dict) -> bool:
+    return 'preview' in (info_format.get('format_id') or '').split('_')
+
+
+def is_preview_only(track: dict) -> bool:
+    """True when SoundCloud only gives a 30 seconds preview of the track (SoundCloud Go+)
+
+    The ``duration`` of such a track is the duration of its preview."""
+    formats = track.get('formats') or []
+    return bool(formats) and all(is_preview_format(f) for f in formats)
 
 
 def missing_tracks(set_url: str, downloaded_ids: set[str]) -> list[str]:
@@ -87,17 +108,40 @@ def core_title(title: str) -> str:
     return normalize(title)
 
 
+def similar_words(word: str, other: str) -> bool:
+    return SequenceMatcher(None, word, other).ratio() >= MIN_WORD_SIMILARITY
+
+
+def title_matches(wanted: str, result_title: str) -> bool:
+    """True when every word of the wanted (normalized) title is in the result title,
+    give or take a few letters ("Flamin' Hot Cheetos" is "Flaming Hot Cheetos")"""
+    result_words = result_title.split()
+    return bool(wanted) and all(
+        any(similar_words(word, other) for other in result_words) for word in wanted.split()
+    )
+
+
 def is_match(track: dict, result: dict) -> bool:
-    """True when a YouTube search result is the same recording as the SoundCloud track"""
+    """True when a YouTube search result is the same recording as the SoundCloud track
+
+    The durations must match. For a preview only track, whose real duration is
+    unknown, the artist must be in the title or channel of the result instead."""
     expected, duration = track.get('duration'), result.get('duration')
     if not expected or not duration:
         return False
-    if abs(duration - expected) > max(MAX_DURATION_GAP, expected * 0.03):
+    result_title = normalize(result.get('title') or '')
+    if is_preview_only(track):
+        artist = normalize(track_artist(track))
+        channel = normalize(result.get('channel') or result.get('uploader') or '')
+        if not artist or (artist not in result_title and artist not in channel):
+            return False
+        if not expected + MAX_DURATION_GAP < duration < MAX_PREVIEW_MATCH_DURATION:
+            return False
+    elif abs(duration - expected) > max(MAX_DURATION_GAP, expected * 0.03):
         return False
 
-    result_title = normalize(result.get('title') or '')
     wanted_title = core_title(track.get('track') or track['title'])
-    if not wanted_title or wanted_title not in result_title:
+    if not title_matches(wanted_title, result_title):
         return False
 
     original = normalize(track['title'])
@@ -121,9 +165,19 @@ def find_on_youtube(track: dict) -> dict | None:
     except DownloadError as e:
         log(f"YouTube search failed for {query}: {e}", "WARNING")
         return None
-    for result in (results or {}).get('entries') or []:
-        if result and result.get('url') and is_match(track, result):
-            log(f"{query} found on YouTube: {result.get('title')} ({result['url']})", "INFO")
-            return result
-    log(f"{query} not found on YouTube", "INFO")
-    return None
+    matches = [
+        result for result in (results or {}).get('entries') or []
+        if result and result.get('url') and is_match(track, result)
+    ]
+    if not matches:
+        log(f"{query} not found on YouTube", "INFO")
+        return None
+    best = matches[0]
+    if is_preview_only(track):
+        # The real duration is unknown: take the duration shared by most results
+        # (a cut lyrics video or a live session is usually alone), then the rank
+        best = max(matches, key=lambda result: sum(
+            abs(result['duration'] - other['duration']) <= MAX_DURATION_GAP for other in matches
+        ))
+    log(f"{query} found on YouTube: {best.get('title')} ({best['url']})", "INFO")
+    return best
