@@ -44,9 +44,24 @@ def ydl(monkeypatch):
 TRACK = {"title": "Heart To Heart", "artist": "Mac DeMarco", "uploader": "mac-demarco", "duration": 211.2}
 
 
-def test_is_drm_error():
-    assert scf.is_drm_error(DownloadError("ERROR: [soundcloud] 614916867: This video is DRM protected"))
-    assert not scf.is_drm_error(DownloadError("ERROR: [soundcloud] 1: HTTP Error 404"))
+def test_is_unavailable_error():
+    assert scf.is_unavailable_error(DownloadError("ERROR: [soundcloud] 614916867: This video is DRM protected"))
+    assert scf.is_unavailable_error(DownloadError("ERROR: [soundcloud] 1: Requested format is not available. Use --list-formats"))
+    assert not scf.is_unavailable_error(DownloadError("ERROR: [soundcloud] 1: HTTP Error 404"))
+
+
+@pytest.mark.parametrize(
+    "formats, expected",
+    [
+        ([{"format_id": "http_mp3_1_0_preview"}, {"format_id": "hls_opus_0_0_preview"}], True),
+        ([{"format_id": "http_mp3_1_0_preview"}, {"format_id": "hls_aac_160k"}], False),
+        ([{"format_id": "hls_aac_160k"}], False),
+        ([], False),  # DRM protected: no format at all
+        (None, False),
+    ],
+)
+def test_is_preview_only(formats, expected):
+    assert scf.is_preview_only({"formats": formats}) is expected
 
 
 # --------------------------------------------------------------------------- #
@@ -178,3 +193,76 @@ def test_find_on_youtube_picks_first_match(ydl):
 def test_find_on_youtube_without_match(ydl, answer):
     ydl({f"ytsearch{scf.SEARCH_RESULTS}:Mac DeMarco - Heart To Heart": answer})
     assert scf.find_on_youtube(TRACK) is None
+
+
+# --------------------------------------------------------------------------- #
+# Preview only tracks (SoundCloud Go+): the duration is the preview's
+# --------------------------------------------------------------------------- #
+PREVIEW = {
+    "title": "Looking Out for You", "artist": "Joy Again", "duration": 30.0,
+    "formats": [{"format_id": "http_mp3_1_0_preview"}],
+}
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"title": "Joy Again - Looking Out for You", "duration": 199},
+        {"title": "Looking Out for You", "channel": "Joy Again", "duration": 199},
+        {"title": "Looking Out for You", "uploader": "Joy Again - Topic", "duration": 199},
+    ],
+)
+def test_preview_matches_artist_instead_of_duration(result):
+    assert scf.is_match(PREVIEW, result)
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"title": "Looking Out for You", "channel": "Someone Else", "duration": 199},  # other artist
+        {"title": "Joy Again - Looking Out for You", "duration": 30},  # another preview
+        {"title": "Joy Again - Looking Out for You (1 hour)", "duration": 3600},
+        {"title": "Joy Again - Looking Out for You", "duration": 1500},  # too long for a song
+        {"title": "Joy Again - Looking Out for You (slowed)", "duration": 230},
+        {"title": "Joy Again - Another Song", "duration": 199},
+    ],
+)
+def test_preview_is_not_match(result):
+    assert not scf.is_match(PREVIEW, result)
+
+
+def test_preview_without_artist_never_matches():
+    track = {**PREVIEW, "artist": None}
+    assert not scf.is_match(track, {"title": "Looking Out for You", "duration": 199})
+
+
+@pytest.mark.parametrize(
+    "wanted, result, expected",
+    [
+        ("flaming hot cheetos", "clairo flamin hot cheetos", True),
+        ("heart to heart", "mac demarco heart to heart lyrics", True),
+        ("heart to heart", "mac demarco heart of gold", False),
+        ("song", "long", False),
+        ("", "anything", False),
+    ],
+)
+def test_title_matches(wanted, result, expected):
+    assert scf.title_matches(wanted, result) is expected
+
+
+def test_preview_takes_the_most_common_duration(ydl):
+    ydl({f"ytsearch{scf.SEARCH_RESULTS}:Joy Again - Looking Out for You": {"entries": [
+        {"title": "Joy Again - Looking Out for You (Lyrics)", "duration": 95, "url": "cut"},
+        {"title": "Joy Again - Looking Out for You", "duration": 124, "url": "official"},
+        {"title": "Joy Again - Looking Out for You", "duration": 125, "url": "upload"},
+        {"title": "Joy Again - Looking Out for You (Sessions)", "duration": 165, "url": "session"},
+    ]}})
+    assert scf.find_on_youtube(PREVIEW)["url"] == "official"
+
+
+def test_preview_with_distinct_durations_keeps_the_rank(ydl):
+    ydl({f"ytsearch{scf.SEARCH_RESULTS}:Joy Again - Looking Out for You": {"entries": [
+        {"title": "Joy Again - Looking Out for You", "duration": 124, "url": "first"},
+        {"title": "Joy Again - Looking Out for You", "duration": 180, "url": "second"},
+    ]}})
+    assert scf.find_on_youtube(PREVIEW)["url"] == "first"

@@ -75,6 +75,11 @@ def test_get_yt_dlp_format(tmp_path, res, codec, expected):
     assert YoutubeDownloader("u", str(tmp_path), resolution=res, codec=codec).get_yt_dlp_format() == expected
 
 
+def test_soundcloud_format_excludes_previews(tmp_path):
+    y = YoutubeDownloader("https://soundcloud.com/a/song", str(tmp_path), resolution="720")
+    assert y.get_yt_dlp_format() == "bestaudio[format_id!*=preview]/best[format_id!*=preview]"
+
+
 def test_get_yt_dlp_format_without_attributes(tmp_path):
     y = YoutubeDownloader("u", str(tmp_path))
     del y.resolution
@@ -223,7 +228,7 @@ class TestDownloadVideo:
         instances = ydl_factory({"id": "t", "ext": "m4a"}, {"t": str(target)})
         y = YoutubeDownloader("https://soundcloud.com/artist/track", str(tmp_path), format="mp3")
         y.download_video()
-        assert instances[0].opts["format"] == "bestvideo+bestaudio/best"  # falls back to best audio
+        assert instances[0].opts["format"] == "bestaudio[format_id!*=preview]/best[format_id!*=preview]"
         classic.assert_called_once_with(str(target), "mp3")
         assert not target.exists()
         assert y.final_file_name == "/out/converted.mp3"
@@ -308,7 +313,7 @@ class TestDownloadPlaylist:
         assert y.final_file_name == "/out/My EP.zip"
         assert y.warnings == [
             "2 of the 4 items of the playlist could not be downloaded "
-            "(DRM protected, private or unavailable) and are missing from the archive."
+            "(DRM protected, preview only, private or unavailable) and are missing from the archive."
         ]
         missing.assert_called_once_with("https://soundcloud.com/artist/sets/my-ep", {"1", "2"})
 
@@ -331,10 +336,10 @@ class TestDownloadPlaylist:
         assert classic.call_args_list[1].args == (str(pl_dir / "A - Two.webm"), "mp3")
         assert len(y.medias_list) == 2
         assert y.warnings == [
-            "1 track is DRM protected on SoundCloud and downloaded from YouTube instead: A - Two. "
+            "1 track is DRM protected or only a 30 seconds preview on SoundCloud and downloaded from YouTube instead: A - Two. "
             "Please check that it is the right recording.",
             "2 of the 4 items of the playlist could not be downloaded "
-            "(DRM protected, private or unavailable) and are missing from the archive.",
+            "(DRM protected, preview only, private or unavailable) and are missing from the archive.",
         ]
 
     def test_soundcloud_set_fully_protected(self, tmp_path, ydl_factory, classic, mocker):
@@ -428,8 +433,12 @@ class TestYoutubeFallback:
         monkeypatch.setattr(ytmod, "YoutubeDL", lambda opts: RaisingYDL(opts, "unavailable"))
         assert YoutubeDownloader("u", str(tmp_path)).download_from_youtube({"title": "B"}, str(tmp_path), "B") is None
 
-    def test_single_drm_track(self, tmp_path, monkeypatch, classic, mocker):
-        monkeypatch.setattr(ytmod, "YoutubeDL", lambda opts: RaisingYDL(opts, "ERROR: [soundcloud] 1: This video is DRM protected"))
+    @pytest.mark.parametrize("error", [
+        "ERROR: [soundcloud] 1: This video is DRM protected",
+        "ERROR: [soundcloud] 1: Requested format is not available. Use --list-formats for a list of available formats",
+    ])
+    def test_single_drm_or_preview_track(self, tmp_path, monkeypatch, classic, mocker, error):
+        monkeypatch.setattr(ytmod, "YoutubeDL", lambda opts: RaisingYDL(opts, error))
         mocker.patch.object(ytmod.soundcloud_fallback, "track_metadata", return_value={"title": "Song", "artist": "A"})
         from_yt = mocker.patch.object(YoutubeDownloader, "download_from_youtube", return_value=(str(tmp_path / "A - Song.webm"), "A - Song (Official)"))
         y = YoutubeDownloader("https://soundcloud.com/a/song", str(tmp_path), format="mp3")
@@ -438,7 +447,8 @@ class TestYoutubeFallback:
         assert y.final_file_name == "/out/converted.mp3"
         assert y.medias_list == []
         assert y.warnings == [
-            "This track is DRM protected on SoundCloud: it was downloaded from YouTube instead "
+            "This track is DRM protected or only a 30 seconds preview on SoundCloud: "
+            "it was downloaded from YouTube instead "
             "(A - Song (Official)). Please check that it is the right recording."
         ]
 
@@ -447,7 +457,7 @@ class TestYoutubeFallback:
         monkeypatch.setattr(ytmod, "YoutubeDL", lambda opts: RaisingYDL(opts, "This video is DRM protected"))
         mocker.patch.object(ytmod.soundcloud_fallback, "track_metadata", return_value=track)
         mocker.patch.object(YoutubeDownloader, "download_from_youtube", return_value=found)
-        with pytest.raises(ValueError, match="DRM protected and was not found on YouTube"):
+        with pytest.raises(ValueError, match="cannot be downloaded in full from SoundCloud and was not found on YouTube"):
             YoutubeDownloader("https://soundcloud.com/a/song", str(tmp_path), format="mp3").download()
 
     @pytest.mark.parametrize(
