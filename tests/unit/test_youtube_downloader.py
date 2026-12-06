@@ -304,6 +304,17 @@ class TestDownloadPlaylist:
         assert classic.call_count == 2
         assert y.medias_list == ["/out/converted.mp3", "/out/converted.mp3"]
         assert y.final_file_name == "/out/My EP.zip"
+        assert y.warnings == [
+            "2 of the 4 items of the playlist could not be downloaded "
+            "(DRM protected, private or unavailable) and are missing from the archive."
+        ]
+
+    def test_complete_playlist_has_no_warning(self, tmp_path, ydl_factory, mocker):
+        mocker.patch.object(ytmod, "FileManager")
+        ydl_factory({"title": "L", "entries": [{"id": "1", "title": "one"}]}, {"1": str(tmp_path / "one.mp4")})
+        y = YoutubeDownloader("https://youtube.com/playlist?list=1", str(tmp_path), format="mp4")
+        y.download_playlist()
+        assert y.warnings == []
 
     def test_options(self, tmp_path, ydl_factory, mocker):
         mocker.patch.object(ytmod, "FileManager")
