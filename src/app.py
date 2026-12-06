@@ -12,7 +12,7 @@ from models import Media, DownloadToken
 from logs import log
 from exception import DbError
 from web import WebDownloader
-from progress import UserError, start_job, get_job
+from progress import UserError, start_job, get_job, warn
 
 app = Flask(__name__)
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///data.db'
@@ -317,6 +317,10 @@ def run_web_download(url: str, filetype: str, resolution: str, codec: str) -> st
         raise UserError('The total size of the output folder exceeds the maximum allowed size.')
 
     create_media(safe_filename, os.path.basename(filetype), filepath)
+    for message in web.warnings:
+        # In a background job, the warnings are flashed by the progress route
+        if not warn(message):
+            flash(message, "warning")
     return create_token(filepath)
 
 @app.route('/convert/', methods=['GET', 'POST'])
@@ -386,6 +390,9 @@ def progress(job_id: str) -> Response:
         return jsonify(error='Unknown or expired task.'), 404
     state = job.to_dict()
     if job.status == 'done':
+        # Shown by the download page the browser is redirected to
+        for message in job.pop_warnings():
+            flash(message, "warning")
         state['redirect'] = url_for('download_page', token=job.result)
     return jsonify(state)
 

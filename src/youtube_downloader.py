@@ -193,7 +193,8 @@ class YoutubeDownloader(BaseDownloader):
             info_dict = ydl.extract_info(self.url, download=True)
             if not info_dict:
                 raise ValueError(f"Could not extract playlist information from {self.url}")
-            entries = [entry for entry in info_dict.get('entries') or [] if entry]
+            all_entries = list(info_dict.get('entries') or [])
+            entries = [entry for entry in all_entries if entry]
             for index, entry in enumerate(entries, start=1):
                 # Unavailable / private videos (None) were skipped by ignoreerrors
                 report('Converting', detail=f"{index}/{len(entries)}")
@@ -208,6 +209,15 @@ class YoutubeDownloader(BaseDownloader):
 
         if not self.medias_list:
             raise ValueError(f"No media could be downloaded from playlist {self.url}")
+
+        skipped = len(all_entries) - len(entries)
+        if skipped:
+            # e.g. SoundCloud tracks only streamed with DRM, private or geo-blocked videos
+            log(f"{skipped}/{len(all_entries)} entries of {self.url} could not be downloaded", "WARNING")
+            self.warnings.append(
+                f"{skipped} of the {len(all_entries)} items of the playlist could not be downloaded "
+                "(DRM protected, private or unavailable) and are missing from the archive."
+            )
 
         playlist_title = re.sub(r'[|:*?"<>\\/]', '_', info_dict.get('title') or 'playlist')
         file_manager = FileManager(self.medias_list, self.output_path, playlist_title)

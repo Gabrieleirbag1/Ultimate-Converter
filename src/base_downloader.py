@@ -7,7 +7,8 @@ class BaseDownloader():
     
     :param str url: URL of the media to download
     :param str output_path: Path to save the downloaded media
-    :param str format: Format of the downloaded media"""
+    :param str format: Format of the downloaded media
+    :param list[str] warnings: Messages for the user about a partial download"""
     def __init__(self, url: str, output_path: str, format: str) -> None:
         self.url = url
         self.output_path = output_path
@@ -15,6 +16,7 @@ class BaseDownloader():
 
         self.final_file_name: str
         self.medias_list: list[str] = []
+        self.warnings: list[str] = []
 
     def convert_file(self, extension: str):
         """Convert the downloaded file to a different format

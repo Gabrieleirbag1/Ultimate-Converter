@@ -44,6 +44,7 @@ class WebDownloader:
         
         self.filename: str
         self.medias_list: list[str] = []
+        self.warnings: list[str] = []
         self.output_path = os.path.join(os.path.dirname(__file__), 'output')
 
     def setup_download(self):
@@ -73,6 +74,7 @@ class WebDownloader:
                 return None
             self.filename = web_dl.final_file_name
             self.medias_list = web_dl.medias_list
+            self.warnings = list(getattr(web_dl, 'warnings', []))
             return True
         except Exception as e:
             log(f"Server error during download: {e}", level="CRITICAL")
