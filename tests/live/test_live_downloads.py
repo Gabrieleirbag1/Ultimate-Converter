@@ -157,7 +157,7 @@ class TestSoundcloud:
         assert path.endswith(".mp3")
 
     def test_set_is_zipped_without_drm_tracks(self, fetch, isolated_fs):
-        """DRM protected tracks are skipped, the others are zipped."""
+        """DRM protected tracks are downloaded from YouTube or skipped, all are zipped as mp3."""
         path = fetch(SOUNDCLOUD_SET, "mp3")
         assert path.endswith(".zip")
         names = zip_names(path)

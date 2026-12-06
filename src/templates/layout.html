@@ -67,7 +67,7 @@
                         height="38"
                         alt=""
                     />
-                    <span class="title">Oh snap!</span>
+                    <span class="title">{{ 'Heads up!' if messages|map('first')|reject('equalto', 'warning')|list|length == 0 else 'Oh snap!' }}</span>
                     {% for category, message in messages %}
                     <p class="{{ category }}">{{ message }}</p>
                     {% endfor %}

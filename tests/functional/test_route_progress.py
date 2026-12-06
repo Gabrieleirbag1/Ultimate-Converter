@@ -45,6 +45,7 @@ def fake_web(mocker, isolated_fs):
     class FakeWeb:
         def __init__(self, url, filetype, resolution="best", codec="best"):
             self.medias_list = []
+            self.warnings = list(state.get("warnings", []))
 
         def setup_download(self):
             progress.report("Downloading", 0.3)
@@ -105,6 +106,17 @@ def test_web_runs_in_background(client, fake_web):
     assert state["status"] == "done"
     token = TOKEN_RE.search(state["redirect"]).group(1)
     assert DownloadToken.query.filter_by(token=token).one().filename == "video.mp4"
+
+
+def test_web_warnings_are_shown_on_download_page(client, fake_web):
+    fake_web["warnings"] = ["3 of the 10 items of the playlist could not be downloaded"]
+    state = _finished_state(client, _post_web(client))
+    assert state["status"] == "done"
+    page = client.get(state["redirect"]).get_data(as_text=True)
+    assert "3 of the 10 items of the playlist could not be downloaded" in page
+    assert "Heads up!" in page
+    # Shown only once
+    assert "3 of the 10 items" not in client.get(state["redirect"]).get_data(as_text=True)
 
 
 def test_web_failure_is_reported(client, fake_web):

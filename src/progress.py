@@ -34,7 +34,8 @@ class Job:
     :param float | None percent: Progress of the stage (0-100), None when unknown
     :param str detail: Extra information (``2/5``, speed...)
     :param result: Value returned by the task once done
-    :param str | None error: Message shown to the user when the task failed"""
+    :param str | None error: Message shown to the user when the task failed
+    :param list[str] warnings: Messages shown to the user once the task is done"""
 
     def __init__(self) -> None:
         self.id = str(uuid4())
@@ -44,6 +45,7 @@ class Job:
         self.detail = ''
         self.result = None
         self.error: str | None = None
+        self.warnings: list[str] = []
         self.updated_at = time.time()
         self._lock = threading.Lock()
         self._finished = threading.Event()
@@ -84,6 +86,16 @@ class Job:
             self.updated_at = time.time()
         self._finished.set()
 
+    def warn(self, message: str) -> None:
+        with self._lock:
+            self.warnings.append(message)
+
+    def pop_warnings(self) -> list[str]:
+        """Return the warnings and forget them, so that they are shown only once"""
+        with self._lock:
+            warnings, self.warnings = self.warnings, []
+            return warnings
+
     def wait(self, timeout: float | None = None) -> bool:
         """Block until the job is finished (used by the tests)"""
         return self._finished.wait(timeout)
@@ -114,6 +126,18 @@ def report(stage: str | None = None, fraction: float | None = None, detail: str 
     job = current()
     if job is not None:
         job.update(stage, fraction, detail)
+
+
+def warn(message: str) -> bool:
+    """Add a warning to the current job
+
+    :return: False when the code runs outside of a job
+    :rtype: bool"""
+    job = current()
+    if job is None:
+        return False
+    job.warn(message)
+    return True
 
 
 def get_job(job_id: str) -> Job | None:

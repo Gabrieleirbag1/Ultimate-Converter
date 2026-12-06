@@ -11,12 +11,13 @@ TOKEN_RE = re.compile(r"/download_page/([0-9a-f-]{36})/$")
 
 @pytest.fixture
 def fake_web(mocker, isolated_fs):
-    state = {"ok": True, "filename": None, "content": b"downloaded", "write": True, "args": None}
+    state = {"ok": True, "filename": None, "content": b"downloaded", "write": True, "args": None, "warnings": []}
 
     class FakeWeb:
         def __init__(self, url, filetype, resolution="best", codec="best"):
             state["args"] = (url, filetype, resolution, codec)
             self.medias_list = []
+            self.warnings = list(state["warnings"])
 
         def setup_download(self):
             if not state["ok"]:
@@ -45,6 +46,14 @@ def test_success(client, fake_web):
     assert DownloadToken.query.filter_by(token=token).one().filename == "video.mp4"
     m = Media.query.one()
     assert (m.filetype, m.filesize) == ("mp4", len(b"downloaded"))
+
+
+def test_warnings_are_flashed(client, fake_web):
+    fake_web["warnings"] = ["2 of the 5 items of the playlist could not be downloaded"]
+    r = _post(client)
+    page = client.get(r.headers["Location"]).get_data(as_text=True)
+    assert "2 of the 5 items of the playlist could not be downloaded" in page
+    assert "Heads up!" in page
 
 
 def test_default_resolution_and_codec(client, fake_web):
