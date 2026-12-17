@@ -93,6 +93,7 @@ def test_command_line(out, mocker, isolated_fs):
     assert cmd[cmd.index("--format") + 1] == "mp3"
     assert cmd[cmd.index("--client-id") + 1] == "cid"
     assert cmd[cmd.index("--client-secret") + 1] == "csecret"
+    assert "--use-official-api" in cmd, "credentials are ignored without it"
     assert run.call_args.kwargs == {"check": True, "capture_output": True, "text": False}
 
 
