@@ -37,6 +37,10 @@ class SpotifyDownloader:
             '--output', self.unique_dir,
             '--bitrate', self.bitrate,
             '--format', 'mp3',
+            # spotdl (4.5.2 and later) defaults to an unofficial web-player client that
+            # ignores the credentials and fails intermittently ("Failed to
+            # complete request"): use the official Web API with our app keys.
+            '--use-official-api',
             '--client-id', SPOTIFY_CLIENT_ID,
             '--client-secret', SPOTIFY_CLIENT_SECRET
         ]
