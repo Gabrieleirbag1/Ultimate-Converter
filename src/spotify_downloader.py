@@ -4,11 +4,18 @@ import subprocess
 import uuid
 import re
 import threading
+import time
 from logs import log
 from converter import ClassicConverter
 from file_manager import FileManager
 from utils import SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTDL_IMAGE
 from progress import current, report
+
+# YouTube randomly answers "Sign in to confirm you're not a bot" to the
+# server's IP (about 1 request in 4-5): spotdl then skips the song. Running
+# spotdl again on the same directory only fetches the missing songs.
+SPOTDL_ATTEMPTS = 3
+SPOTDL_RETRY_DELAY = 15  # seconds
 
 class SpotifyDownloader:
     def __init__(self, url, output_path, format):
@@ -42,22 +49,21 @@ class SpotifyDownloader:
             # complete request"): use the official Web API with our app keys.
             '--use-official-api',
             '--client-id', SPOTIFY_CLIENT_ID,
-            '--client-secret', SPOTIFY_CLIENT_SECRET
+            '--client-secret', SPOTIFY_CLIENT_SECRET,
+            # Songs that failed (e.g. YouTube bot check) are listed there: spotdl
+            # still exits with 0 for them. Outside unique_dir, which only holds media.
+            '--save-errors', self.errors_file,
         ]
 
         report('Downloading')
         stop_watching = self.watch_downloaded_songs()
         try:
-            # Use bytes mode instead of text mode to avoid encoding issues
             try:
-                result = subprocess.run(command, check=True, capture_output=True, text=False)
+                output = self.run_spotdl(command)
             finally:
                 stop_watching.set()
+                self.remove_errors_file()
             log(f"Downloaded successfully to {self.unique_dir}", "INFO")
-
-            # Safely decode output with error handling
-            output = result.stdout.decode('utf-8', errors='replace')
-            log(output, "DEBUG")
 
             if self.type == 'track':
                 self.set_final_file_name_for_track()
@@ -79,6 +85,62 @@ class SpotifyDownloader:
         finally:
             # The temporary directory is empty once the media were moved/zipped
             self.remove_unique_directory()
+
+    @property
+    def errors_file(self) -> str:
+        return f"{self.unique_dir}.errors"
+
+    def remove_errors_file(self):
+        try:
+            os.remove(self.errors_file)
+        except OSError:
+            pass
+
+    def spotdl_errors(self) -> str:
+        """Errors spotdl reported for the songs of its last run (empty if none)"""
+        try:
+            with open(self.errors_file, encoding='utf-8', errors='replace') as f:
+                lines = f.read().splitlines()
+        except OSError:
+            return ""
+        # spotdl writes a timestamp line before the errors
+        return "; ".join(line.strip() for line in lines
+                         if line.strip() and not re.fullmatch(r'[\d-]+', line.strip()))
+
+    def run_spotdl(self, command: list[str]) -> str:
+        """Run spotdl, again if a song failed, and return its decoded output
+
+        spotdl skips the songs already in the output directory, so a new run
+        only downloads the missing ones. The last run's failure is kept: a
+        CalledProcessError is raised, missing songs are left to the caller.
+
+        :param list[str] command: The docker command running spotdl
+        :return: The output of all the runs
+        :rtype: str"""
+        outputs = []
+        for attempt in range(1, SPOTDL_ATTEMPTS + 1):
+            self.remove_errors_file()
+            try:
+                # Use bytes mode instead of text mode to avoid encoding issues
+                result = subprocess.run(command, check=True, capture_output=True, text=False)
+            except subprocess.CalledProcessError as e:
+                if attempt == SPOTDL_ATTEMPTS:
+                    raise
+                error = f"spotdl exited with {e.returncode}"
+            else:
+                # Safely decode output with error handling
+                output = result.stdout.decode('utf-8', errors='replace')
+                log(output, "DEBUG")
+                outputs.append(output)
+                error = self.spotdl_errors()
+                if not error or attempt == SPOTDL_ATTEMPTS:
+                    if error:
+                        log(f"spotdl could not download every song of {self.url}: {error}", "WARNING")
+                    break
+            log(f"spotdl attempt {attempt}/{SPOTDL_ATTEMPTS} failed for {self.url}, "
+                f"retrying in {SPOTDL_RETRY_DELAY}s: {error}", "WARNING")
+            time.sleep(SPOTDL_RETRY_DELAY)
+        return "\n".join(outputs)
 
     def count_downloaded_songs(self) -> int:
         """Number of songs spotdl has finished writing in the temporary directory"""
