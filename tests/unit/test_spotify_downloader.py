@@ -17,6 +17,12 @@ def creds(monkeypatch):
     monkeypatch.setattr(smod, "SPOTIFY_CLIENT_SECRET", "csecret")
 
 
+@pytest.fixture(autouse=True)
+def sleep(mocker):
+    """No real wait between two spotdl attempts."""
+    return mocker.patch.object(smod.time, "sleep")
+
+
 @pytest.fixture
 def out(tmp_path):
     d = tmp_path / "output"
@@ -24,15 +30,31 @@ def out(tmp_path):
     return d
 
 
-def _fake_run(files, stdout=b""):
-    """subprocess.run replacement that drops ``files`` in the --output dir."""
+def _fake_run(files, stdout=b"", errors=""):
+    """subprocess.run replacement that drops ``files`` in the --output dir
+    and, like spotdl, writes the song ``errors`` to the --save-errors file."""
 
     def run(cmd, **kw):
         target = cmd[cmd.index("--output") + 1]
         for name, data in files.items():
             with open(os.path.join(target, name), "wb") as f:
                 f.write(data)
+        with open(cmd[cmd.index("--save-errors") + 1], "a") as f:
+            f.write(errors)
         return MagicMock(stdout=stdout, returncode=0)
+
+    return run
+
+
+def _runs(*steps):
+    """subprocess.run replacement playing one step per call: a _fake_run or an exception."""
+    steps = list(steps)
+
+    def run(cmd, **kw):
+        step = steps.pop(0)
+        if isinstance(step, BaseException):
+            raise step
+        return step(cmd, **kw)
 
     return run
 
@@ -94,6 +116,7 @@ def test_command_line(out, mocker, isolated_fs):
     assert cmd[cmd.index("--client-id") + 1] == "cid"
     assert cmd[cmd.index("--client-secret") + 1] == "csecret"
     assert "--use-official-api" in cmd, "credentials are ignored without it"
+    assert cmd[cmd.index("--save-errors") + 1] == s.unique_dir + ".errors"
     assert run.call_args.kwargs == {"check": True, "capture_output": True, "text": False}
 
 
@@ -359,3 +382,64 @@ class TestProgress:
         mocker.patch.object(smod.subprocess, "run", side_effect=_fake_run({"Song.mp3": b"x"}))
         SpotifyDownloader("https://open.spotify.com/track/1", str(out), "mp3").download()
         assert job.stage == "Downloading"
+
+
+BOT_CHECK = "2026-12-21-14-44-03\nAudioProviderError: YT-DLP download error - https://music.youtube.com/watch?v=x\n"
+
+
+def test_song_error_retries_and_gets_missing_song(out, mocker, sleep, logs):
+    stdout = b"Found 2 songs in My Album (Album)"
+    run = mocker.patch.object(smod.subprocess, "run", side_effect=_runs(
+        _fake_run({"a.mp3": b"A"}, stdout, errors=BOT_CHECK),
+        _fake_run({"b.mp3": b"B"}, stdout),
+    ))
+    s = SpotifyDownloader("https://open.spotify.com/album/1", str(out), "mp3")
+    s.download()
+    assert run.call_count == 2
+    sleep.assert_called_once_with(smod.SPOTDL_RETRY_DELAY)
+    lines = logs()
+    assert has_log(lines, "WARNING", "spotdl attempt 1/3 failed")
+    assert has_log(lines, "WARNING", "retrying in 15s: AudioProviderError")
+    with zipfile.ZipFile(s.final_file_name) as zf:
+        assert sorted(zf.namelist()) == ["a.mp3", "b.mp3"]
+    assert not os.path.exists(s.errors_file), "errors file removed"
+
+
+def test_process_error_is_retried(out, mocker, sleep):
+    run = mocker.patch.object(smod.subprocess, "run", side_effect=_runs(
+        subprocess.CalledProcessError(1, "docker"),
+        _fake_run({"Song.mp3": b"x"}),
+    ))
+    s = SpotifyDownloader("https://open.spotify.com/track/1", str(out), "mp3")
+    s.download()
+    assert run.call_count == 2
+    assert s.final_file_name == os.path.join(str(out), "Song.mp3")
+
+
+def test_process_error_raised_after_last_attempt(out, mocker, sleep):
+    run = mocker.patch.object(smod.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "docker"))
+    with pytest.raises(RuntimeError, match="spotdl failed"):
+        SpotifyDownloader("https://open.spotify.com/track/1", str(out), "mp3").download()
+    assert run.call_count == smod.SPOTDL_ATTEMPTS
+    assert sleep.call_count == smod.SPOTDL_ATTEMPTS - 1
+    assert list(out.iterdir()) == []
+
+
+def test_song_errors_on_every_attempt_keep_partial_album(out, mocker, logs):
+    stdout = b"Found 2 songs in My Album (Album)"
+    run = mocker.patch.object(smod.subprocess, "run", side_effect=_fake_run({"a.mp3": b"A"}, stdout, errors=BOT_CHECK))
+    s = SpotifyDownloader("https://open.spotify.com/album/1", str(out), "mp3")
+    s.download()
+    assert run.call_count == smod.SPOTDL_ATTEMPTS
+    assert has_log(logs(), "WARNING", "could not download every song")
+    with zipfile.ZipFile(s.final_file_name) as zf:
+        assert zf.namelist() == ["a.mp3"]
+    assert sorted(os.listdir(out)) == ["My Album.zip"]
+
+
+def test_track_song_error_on_every_attempt_raises(out, mocker):
+    mocker.patch.object(smod.subprocess, "run", side_effect=_fake_run({}, errors=BOT_CHECK))
+    s = SpotifyDownloader("https://open.spotify.com/track/1", str(out), "mp3")
+    with pytest.raises(FileNotFoundError, match="did not produce any file"):
+        s.download()
+    assert list(out.iterdir()) == []
